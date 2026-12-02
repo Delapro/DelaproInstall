@@ -1968,6 +1968,295 @@ Function Update-DelaproEPSFile {
     }
 }
 
+# Prüft die in den GhostPDF-BAT-Dateien tatsächlich konfigurierten Voraussetzungen.
+Function Test-DelaproGhostscript {
+    <#
+    .SYNOPSIS
+        Prüft GhostPDF-BAT-Dateien, Druckerports und Programmabhängigkeiten.
+    .DESCRIPTION
+        Unterstützt eine einzelne BAT-Datei oder alle *Ghost*.BAT in einem Verzeichnis.
+        Prüft EPSFILE immer mit Get-PrinterPort -Name; fehlende Ausgabedateien sind zulässig.
+        Berücksichtigt die Ablaufmuster der Delapro-GhostPDF-BAT-Dateien, ist aber kein CMD-Interpreter.
+        Gibt standardmäßig Boolean zurück; Warnungen allein führen nicht zu False.
+        Keine Änderungen an Dateien oder Druckern, kein Druckauftrag und kein Export.
+    .PARAMETER PathDelaproGhostscript
+        Pfad zu einer BAT-Datei oder einem Verzeichnis mit *Ghost*.BAT.
+    .PARAMETER DlpPath
+        Arbeitsverzeichnis der BAT-Aufrufe. Standard: bei LASER dessen Elternverzeichnis,
+        sonst das Verzeichnis der jeweiligen BAT-Datei.
+    .PARAMETER GhostscriptTest
+        Startet die konfigurierte Ghostscript-EXE zusätzlich mit --version.
+    .PARAMETER PassThru
+        Gibt einzelne Prüfobjekte statt Boolean zurück (BAT, Status, Pruefung, Details).
+    .EXAMPLE
+        Test-DelaproGhostscript -PathDelaproGhostscript "$DlpPath\LASER" -Verbose
+    .EXAMPLE
+        Test-DelaproGhostscript -PathDelaproGhostscript "$DlpPath\LASER" -DlpPath $DlpPath -GhostscriptTest -PassThru
+    #>
+    [CmdletBinding()]
+    [OutputType([System.Boolean], [System.Management.Automation.PSCustomObject])]
+    Param (
+        [System.String]$PathDelaproGhostscript = 'C:\DELAPRO\LASER\GHOSTPDF.BAT',
+        [Alias('Arbeitsverzeichnis')]
+        [System.String]$DlpPath,
+        [switch]$GhostscriptTest,
+        [switch]$PassThru
+    )
+
+    $Ergebnisse = New-Object 'System.Collections.Generic.List[object]'
+
+    function Add-Ergebnis {
+        param([string]$Bat, [string]$Pruefung, [string]$Status, [string]$Details)
+        $Ergebnisse.Add([pscustomobject]@{
+            BAT = $Bat; Status = $Status; Pruefung = $Pruefung; Details = $Details
+        })
+        $meldung = '[{0}] {1} - {2}: {3}' -f $Status, $Bat, $Pruefung, $Details
+        if ($Status -in @('FEHLER','WARNUNG')) { Write-Warning $meldung }
+        else { Write-Verbose $meldung }
+    }
+
+    function Test-Pfad {
+        param([string]$Bat, [string]$Pruefung, [string]$Pfad,
+              [ValidateSet('Leaf','Container')][string]$Typ = 'Leaf',
+              [string]$Fehlt = 'FEHLER')
+        try {
+            if (-not [string]::IsNullOrWhiteSpace($Pfad) -and
+                (Test-Path -LiteralPath $Pfad -PathType $Typ -ErrorAction Stop)) {
+                Add-Ergebnis $Bat $Pruefung 'OK' $Pfad
+            } else {
+                Add-Ergebnis $Bat $Pruefung $Fehlt ("Nicht vorhanden: $Pfad")
+            }
+        } catch { Add-Ergebnis $Bat $Pruefung $Fehlt ("${Pfad}: $($_.Exception.Message)") }
+    }
+
+    function Test-Zieldatei {
+        param([string]$Bat, [string]$Variable, [string]$Pfad)
+        if ([string]::IsNullOrWhiteSpace($Pfad)) {
+            Add-Ergebnis $Bat $Variable 'FEHLER' 'Keine Pfadangabe.'
+            return
+        }
+        $ordner = Split-Path -Path $Pfad -Parent
+        Test-Pfad $Bat "$Variable (Zielordner)" $ordner Container
+        if (Test-Path -LiteralPath $Pfad -PathType Container) {
+            Add-Ergebnis $Bat $Variable 'FEHLER' "Dateipfad ist ein Verzeichnis: $Pfad"
+        } elseif (Test-Path -LiteralPath $Pfad -PathType Leaf) {
+            Add-Ergebnis $Bat $Variable 'OK' "Datei bereits vorhanden: $Pfad"
+        } else {
+            Add-Ergebnis $Bat $Variable 'INFO' "Datei noch nicht vorhanden (darf erzeugt werden): $Pfad"
+        }
+    }
+
+    function Get-BatPfad {
+        param([string]$Wert)
+        if ([string]::IsNullOrWhiteSpace($Wert)) { return '' }
+        $Wert = [Environment]::ExpandEnvironmentVariables($Wert)
+        if ([IO.Path]::IsPathRooted($Wert)) { return $Wert }
+        return (Join-Path $Arbeitsverzeichnis $Wert)
+    }
+
+    function Find-BatProgramm {
+        param([string]$Name)
+        # CMD sucht im Arbeitsverzeichnis und dann in PATH, anhand PATHEXT.
+        $extensions = if ($env:PATHEXT) { $env:PATHEXT -split ';' } else { '.COM','.EXE','.BAT','.CMD' }
+        $ordner = @($Arbeitsverzeichnis) + @($env:PATH -split ';')
+        foreach ($dir in $ordner) {
+            if ([string]::IsNullOrWhiteSpace($dir)) { continue }
+            $dir = [Environment]::ExpandEnvironmentVariables($dir.Trim().Trim('"'))
+            if (-not [IO.Path]::IsPathRooted($dir)) { $dir = Join-Path $Arbeitsverzeichnis $dir }
+            foreach ($ext in $extensions) {
+                if (-not $ext) { continue }
+                $candidate = Join-Path $dir ($Name + $ext)
+                if (Test-Path -LiteralPath $candidate -PathType Leaf -ErrorAction SilentlyContinue) { return $candidate }
+            }
+        }
+    }
+
+    function Test-Drucker {
+        param([string]$Bat, [string]$EPS, [string]$Drucker, [bool]$AktiverDruck)
+        # Der Name des Druckerports muss dem EPSFILE-Wert exakt entsprechen.
+        # Diese Konfigurationspruefung ist auch bei inaktiven Druckaufrufen Pflicht.
+        if (-not $EPS) {
+            Add-Ergebnis $Bat 'EPSFILE / Druckerport' 'FEHLER' 'EPSFILE ist nicht gesetzt.'
+        } else {
+            try {
+                $port = @(Get-PrinterPort -Name $EPS -ErrorAction Stop | Where-Object { $_.Name -eq $EPS })
+                if ($port.Count -eq 0) { throw "Kein Anschluss mit dem exakten Namen '$EPS' gefunden." }
+                Add-Ergebnis $Bat 'EPSFILE / Druckerport' 'OK' $port[0].Name
+            } catch {
+                Add-Ergebnis $Bat 'EPSFILE / Druckerport' 'FEHLER' "${EPS}: $($_.Exception.Message)"
+            }
+        }
+
+        $fehlt = if ($AktiverDruck) { 'FEHLER' } else { 'WARNUNG' }
+        try {
+            if (-not $Drucker) { throw 'PDFPRINTER ist nicht gesetzt.' }
+            $p = @(Get-Printer -Name $Drucker -ErrorAction Stop | Where-Object { $_.Name -eq $Drucker })
+            if ($p.Count -eq 0) { throw 'Drucker nicht gefunden.' }
+            Add-Ergebnis $Bat 'PDFPRINTER' 'OK' $p[0].Name
+            if ($EPS -and $p[0].PortName -eq $EPS) {
+                Add-Ergebnis $Bat 'Drucker -> EPSFILE' 'OK' "$Drucker -> $EPS"
+            } else {
+                Add-Ergebnis $Bat 'Drucker -> EPSFILE' $fehlt "IST: $($p[0].PortName) | SOLL: $EPS"
+            }
+        } catch { Add-Ergebnis $Bat 'PDFPRINTER' $fehlt "${Drucker}: $($_.Exception.Message)" }
+    }
+
+    # Einzeldatei oder Verzeichnis, analog Update-DelaproGhostscript.
+    $batDateien = @()
+    try {
+        $item = Get-Item -LiteralPath $PathDelaproGhostscript -ErrorAction Stop
+        if ($item.PSIsContainer) {
+            $batDateien = @(Get-ChildItem -LiteralPath $item.FullName -Filter '*Ghost*.BAT' -File -ErrorAction Stop | Sort-Object Name)
+        } elseif ($item.Extension -ieq '.bat') {
+            $batDateien = @($item)
+        } else {
+            throw 'Es muss eine BAT-Datei oder ein Verzeichnis angegeben werden.'
+        }
+        if ($batDateien.Count -eq 0) { throw 'Keine passende *Ghost*.BAT gefunden.' }
+    } catch {
+        Add-Ergebnis $PathDelaproGhostscript 'BAT-Dateien' 'FEHLER' $_.Exception.Message
+    }
+
+    if ($batDateien.Count -gt 0) {
+        try {
+            $spooler = Get-Service -Name Spooler -ErrorAction Stop
+            if ($spooler.Status -eq 'Running') { Add-Ergebnis 'SYSTEM' 'Spooler' 'OK' 'Druckwarteschlange läuft.' }
+            else { Add-Ergebnis 'SYSTEM' 'Spooler' 'FEHLER' "Spooler: $($spooler.Status)" }
+        } catch { Add-Ergebnis 'SYSTEM' 'Spooler' 'FEHLER' $_.Exception.Message }
+    }
+
+    foreach ($datei in $batDateien) {
+        $bat = $datei.FullName
+        Write-Verbose "Prüfe $bat"
+        try {
+            # Die BAT-Dateien werden normalerweise aus dem Delapro-Hauptverzeichnis aufgerufen.
+            if ($DlpPath) {
+                $Arbeitsverzeichnis = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DlpPath)
+            } elseif ($datei.Directory.Name -ieq 'LASER') {
+                $Arbeitsverzeichnis = $datei.Directory.Parent.FullName
+            } else {
+                $Arbeitsverzeichnis = $datei.DirectoryName
+            }
+            Test-Pfad $bat 'Arbeitsverzeichnis' $Arbeitsverzeichnis Container
+            $zeilen = @(Get-Content -LiteralPath $datei.FullName -ErrorAction Stop | Where-Object {
+                $_ -notmatch '^\s*@?(?:REM(?:\s|$)|::)'
+            })
+            # Speziell für die vorliegenden BAT-Strukturen, kein allgemeiner CMD-Interpreter.
+            $werte = @{}
+            $sonderfall = $false
+            foreach ($zeile in $zeilen) {
+                # Die gelieferten BAT-Dateien verwenden einen IF/ELSE-Block für GSDIR.
+                if ($zeile -match '^\s*IF\s+%COMPUTERNAME%\s*==\s*(\S+)\s*\(\s*$') {
+                    $sonderfall = $env:COMPUTERNAME -ceq $Matches[1]
+                }
+                if ($zeile -match '^\s*@?SET\s+"?(LOGFILE|PDFPRINTER|EPSFILE|PDFFILE|GSDIRBIN|GSDIR)=(.*?)\s*$') {
+                    $name = $Matches[1]
+                    $wert = $Matches[2].Trim().Trim('"')
+                    if ($sonderfall -and $name -in @('GSDIR','GSDIRBIN')) {
+                        $wert = [Environment]::GetEnvironmentVariable($name)
+                    }
+                    # Variablen aus bereits gelesenen SET-Anweisungen bzw. der Umgebung.
+                    if ($wert) {
+                        $wert = $wert.Replace('%~dp0', ($datei.DirectoryName.TrimEnd('\') + '\'))
+                        $wert = [regex]::Replace($wert, '%([^%]+)%', {
+                            param($m)
+                            $key = $m.Groups[1].Value
+                            if ($werte.ContainsKey($key)) { return [string]$werte[$key] }
+                            if ($key -ieq 'CD') { return $Arbeitsverzeichnis }
+                            $envWert = [Environment]::GetEnvironmentVariable($key)
+                            if ($null -ne $envWert) { return $envWert }
+                            return $m.Value
+                        })
+                    }
+                    $werte[$name] = $wert
+                }
+            }
+            if ($sonderfall) {
+                Add-Ergebnis $bat 'GS-Sonderfall' 'INFO' 'GSDIR/GSDIRBIN aus der Umgebung übernommen.'
+            }
+            $ausgeben = [bool]($zeilen -match '^\s*@?GOTO\s+Ausgeben\s*$')
+            $druck = (-not $ausgeben) -and [bool]($zeilen -match '^\s*@?LASER\\DLPWINPR\.EXE\s')
+            $konvertierung = (-not $ausgeben) -and [bool]($zeilen -match 'gswin(?:32|64)c\.exe')
+            $export = [bool]($zeilen -match '^\s*@?KZBVEXP\s')
+            $vorschau = [bool]($zeilen -match '^\s*@?START\s+%y\$\$%')
+            $eps = Get-BatPfad $werte['EPSFILE']
+            $pdf = Get-BatPfad $werte['PDFFILE']
+            $log = Get-BatPfad $werte['LOGFILE']
+
+            Test-Drucker $bat $werte['EPSFILE'] $werte['PDFPRINTER'] $druck
+            Test-Zieldatei $bat 'LOGFILE' $log
+            # Nicht quotierte Dateiargumente können bei Leerzeichen fehlschlagen.
+            foreach ($name in @('LOGFILE','EPSFILE','PDFFILE')) {
+                if (($name -eq 'EPSFILE' -and -not $konvertierung) -or
+                    ($name -eq 'PDFFILE' -and -not ($konvertierung -or $vorschau))) { continue }
+                if ($werte[$name] -match '\s' -and ($zeilen -match ('(?<!["\w])%' + $name + '%(?!")'))) {
+                    Add-Ergebnis $bat "$name (CMD-Quoting)" 'WARNUNG' 'Pfad enthält Leerzeichen; nicht quotierte BAT-Aufrufe prüfen.'
+                }
+            }
+
+            if ($druck) {
+                Test-Pfad $bat 'DLPWINPR.EXE' (Join-Path $Arbeitsverzeichnis 'LASER\DLPWINPR.EXE')
+                Test-Zieldatei $bat 'EPSFILE' $eps
+                Add-Ergebnis $bat 'DLPWINPR / %1' 'INFO' 'Aufrufparameter erst zur Laufzeit bekannt; nicht geprüft.'
+            } else {
+                Add-Ergebnis $bat 'DLPWINPR.EXE' 'INFO' 'Druckaufruf auskommentiert oder übersprungen.'
+            }
+            if ($konvertierung) {
+                if (-not $druck) { Test-Pfad $bat 'EPSFILE (Konvertierung ohne Druck)' $eps }
+                Test-Zieldatei $bat 'PDFFILE' $pdf
+                $gsLib = Get-BatPfad $werte['GSDIR']
+                $gsBin = $werte['GSDIRBIN']
+                if ($gsBin -and $gsLib -and -not [IO.Path]::IsPathRooted($gsBin)) {
+                    $gsBin = Join-Path $gsLib $gsBin
+                } else { $gsBin = Get-BatPfad $gsBin }
+                Test-Pfad $bat 'GSDIR' $gsLib Container
+                Test-Pfad $bat 'GSDIRBIN' $gsBin Container
+                # Identische Architekturentscheidung wie in den BAT-Dateien.
+                $gsExe = if ($env:PROCESSOR_ARCHITECTURE -eq 'AMD64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'AMD64') { 'gswin64c.exe' } else { 'gswin32c.exe' }
+                if ($gsBin) {
+                    $gs = Join-Path $gsBin $gsExe
+                    Test-Pfad $bat 'Ghostscript (aktive Architektur)' $gs
+                    if ($GhostscriptTest -and (Test-Path -LiteralPath $gs -PathType Leaf)) {
+                        try {
+                            Push-Location -LiteralPath $gsLib -ErrorAction Stop
+                            try {
+                                $version = & $gs '--version' 2>&1
+                                $rc = $LASTEXITCODE
+                            } finally { Pop-Location }
+                            if ($rc -ne 0) { throw "Exitcode $rc - $($version -join ' ')" }
+                            Add-Ergebnis $bat 'Ghostscript / Versionstest' 'OK' ($version -join ' ')
+                        } catch { Add-Ergebnis $bat 'Ghostscript / Versionstest' 'FEHLER' $_.Exception.Message }
+                    }
+                }
+            } else {
+                Add-Ergebnis $bat 'Ghostscript' 'INFO' 'Konvertierung wird übersprungen.'
+            }
+            if ($export) {
+                $programm = Find-BatProgramm 'KZBVEXP'
+                if ($programm) { Add-Ergebnis $bat 'KZBVEXP' 'OK' $programm }
+                else { Add-Ergebnis $bat 'KZBVEXP' 'FEHLER' 'Nicht im Arbeitsverzeichnis oder PATH gefunden.' }
+                $xml = Join-Path $Arbeitsverzeichnis 'Export\PDF\KZBVMetaMail.XML'
+                Test-Pfad $bat 'XML (Ordner)' (Split-Path -Path $xml -Parent) Container
+                Test-Pfad $bat 'XML (Datei)' $xml Leaf WARNUNG
+            }
+            if ($vorschau) {
+                Test-Pfad $bat 'TEMP (PDF-Vorschau)' $env:TEMP Container
+                Add-Ergebnis $bat 'START / PDF' 'INFO' 'PDF-Standardanwendung und Aufruf nicht getestet.'
+            }
+        } catch { Add-Ergebnis $bat 'BAT-Auswertung' 'FEHLER' $_.Exception.Message }
+    }
+
+    $fehler = @($Ergebnisse | Where-Object Status -eq 'FEHLER')
+    $warnungen = @($Ergebnisse | Where-Object Status -eq 'WARNUNG')
+    $ok = @($Ergebnisse | Where-Object Status -eq 'OK')
+    Write-Verbose "OK: $($ok.Count) | Warnungen: $($warnungen.Count) | Fehler: $($fehler.Count)"
+    if ($PassThru) {
+        $Ergebnisse
+    } else {
+        [bool]($fehler.Count -eq 0 -and $batDateien.Count -gt 0)
+    }
+}
+
 Function Install-EdgeChromium {
 	[CmdletBinding()]
 	Param(
