@@ -1869,6 +1869,105 @@ Function Update-DelaproGhostscript {
 	}
 }
 
+# Setzt den EPS-Dateipfad in den GHOSTPDF.BAT-Dateien
+# anhand des PortName des übergebenen Druckers.
+# Wird ein Verzeichnis angegeben, werden alle *Ghost*.BAT-Dateien bearbeitet.
+Function Update-DelaproEPSFile {
+    [CmdletBinding(SupportsShouldProcess)]
+    Param (
+        [System.String]$PathDelaproGhostscript = "C:\DELAPRO\LASER\GHOSTPDF.BAT",
+
+        [Parameter(Mandatory = $true)]
+        [PSObject]$Printer,
+
+        [System.String]$EPSVariable = "EPSFILE"
+    )
+
+    $EPSFile = [System.String]$Printer.PortName
+
+    If ($EPSFile -notmatch '^(?:[A-Za-z]:\\|\\\\)[^\r\n"]+\.eps$') {
+        throw "Drucker '$($Printer.Name)' hat keinen gültigen EPS-Dateiport: $EPSFile"
+    }
+
+    Write-Verbose "Drucker: $($Printer.Name)"
+    Write-Verbose "Ermittelter EPS-Dateipfad: $EPSFile"
+
+    $item = Get-Item -LiteralPath $PathDelaproGhostscript -ErrorAction Stop
+
+    If ($item.PSIsContainer) {
+        Write-Verbose "Verzeichnis erkannt: $PathDelaproGhostscript"
+
+        $files = Get-ChildItem -LiteralPath $item.FullName `
+            -Filter "*Ghost*.BAT" -File
+    } else {
+        $files = @($item)
+    }
+
+    # SET-Anweisungen mit und ohne Anführungszeichen erkennen
+    $pattern = '(?im)^(?<prefix>[ \t]*@?SET[ \t]+(?<quote>")?' +
+        [regex]::Escape($EPSVariable) +
+        '[ \t]*=[ \t]*)(?<value>[^\r\n]*)'
+
+    # Windows-ANSI als Standard für ältere BAT-Dateien
+    $encoding = [System.Text.Encoding]::GetEncoding(
+        [System.Globalization.CultureInfo]::CurrentCulture.TextInfo.ANSICodePage
+    )
+
+    ForEach ($file in $files) {
+        Write-Verbose "Prüfe $($file.FullName)"
+
+        # Vorhandene Zeichenkodierung mit BOM automatisch erkennen
+        $reader = [System.IO.StreamReader]::new(
+            $file.FullName, $encoding, $true
+        )
+
+        try {
+            $content = $reader.ReadToEnd()
+            $fileEncoding = $reader.CurrentEncoding
+        } finally {
+            $reader.Dispose()
+        }
+
+        If ($content -notmatch $pattern) {
+            Write-Warning "SET $EPSVariable in $($file.Name) nicht gefunden!"
+            continue
+        }
+
+        $newContent = [regex]::Replace($content, $pattern, {
+            param($match)
+
+            $prefix = $match.Groups['prefix'].Value
+            $value = $match.Groups['value'].Value.TrimEnd()
+
+            # Vorhandene Anführungszeichen beibehalten
+            If ($match.Groups['quote'].Success) {
+                $newLine = $prefix + $EPSFile + '"'
+            } elseif ($value.StartsWith('"') -and $value.EndsWith('"')) {
+                $newLine = $prefix + '"' + $EPSFile + '"'
+            } else {
+                $newLine = $prefix + $EPSFile
+            }
+
+            Write-Verbose "Alt: $($match.Value)"
+            Write-Verbose "Neu: $newLine"
+
+            return $newLine
+        })
+
+        If ($content -cne $newContent) {
+            If ($PSCmdlet.ShouldProcess($file.FullName, "EPS-Dateipfad setzen")) {
+                [System.IO.File]::WriteAllText(
+                    $file.FullName, $newContent, $fileEncoding
+                )
+
+                Write-Verbose "$($file.Name) wurde aktualisiert"
+            }
+        } else {
+            Write-Verbose "$($file.Name) ist bereits aktuell"
+        }
+    }
+}
+
 Function Install-EdgeChromium {
 	[CmdletBinding()]
 	Param(
