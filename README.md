@@ -128,6 +128,11 @@ Update-DelaproEPSFile -PathDelaproGhostscript "$DlpPath\LASER" -Printer (Get-Pri
 # *GHOSTPDF*.BAT-Dateien testen
 Test-DelaproGhostscript -PathDelaproGhostscript "$($DlpPath)\LASER" -Verbose
 
+# Zum Updaten und Testen von DLPOUTPUT.BAT
+Update-DelaproGhostscript -PathDelaproGhostscript "$DlpPath\LASER\DLPOUTPUT.BAT" -Verbose
+Update-DelaproEPSFile -PathDelaproGhostscript "$DlpPath\LASER\DLPOUTPUT.BAT" -Printer (Get-Printer -Name "DelaproMail") -Verbose
+Test-DelaproGhostscript -PathDelaproGhostscript "$DlpPath\LASER\DLPOUTPUT.BAT" -Verbose
+
 # DelaproMail-Druckertreiber installieren
 Install-DelaproMailPrinter -Verbose
 
