@@ -122,6 +122,9 @@ Update-DelaproGhostscript -PathDelaproGhostscript "$($DLPPath)\LASER\GHOSTPDF.BA
 # Ghostscript bei allen *GHOSTPDF*.BAT-Dateien setzen, indem man einfach den Pfad des Verzeichnis in dem die Dateien sind angibt, es werden also alle GHOSTPDF.BAT, XGHOSTPDFX.BAT und XXGHOSTPDFX.BAT-Dateien usw. aktualisiert
 Update-DelaproGhostscript -PathDelaproGhostscript "$($DLPPath)\LASER" -Verbose
 
+# Delapro-EPS-File aktualisieren
+Update-DelaproEPSFile -PathDelaproGhostscript "$DlpPath\LASER" -Printer (Get-Printer -Name "DelaproMail") -Verbose
+
 # DelaproMail-Druckertreiber installieren
 Install-DelaproMailPrinter -Verbose
 
