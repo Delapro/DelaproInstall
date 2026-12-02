@@ -77,14 +77,3 @@ MonAufÜberschrift="!feMonatsaufstellung MMM JJJJ!fa"
 
 Die Platzhalter in Großbuchstaben schreiben. `!fe` und `!fa` sind Formatierungskennzeichen für den Ausdruck und werden für den E-Mail-Betreff entfernt. Enthält eine Vorlage `!NO`, wird die hier beschriebene Platzhalterersetzung unterdrückt.
 
-### Technischer Hintergrund und Prüfung
-
-- `MOA_Ueberschrift()` bzw. `MOA_ExtText()` in `MOA_MAIN.PRG` lesen die Vorlage und ersetzen die Platzhalter. Die Vorlage wird zwischengespeichert, weshalb ein Neustart erforderlich ist.
-- Für den E-Mail-Export wird die formatierungsbereinigte Überschrift an `EMailExport()` in `AVD_MAIN.PRG` übergeben. Der PDF-Anhangsname wird mit `ClearFilename(cBetreff) + ".PDF"` aus dem Betreff gebildet. Eine separate Einstellung nur für den PDF-Dateinamen ist in diesem Ablauf nicht vorhanden.
-- Ist `MonZusÜberschrift` nicht separat hinterlegt, verwendet auch die Monatszusammenfassung die Vorlage der Monatsaufstellung. Ebenso können sich die Bezeichnungen bei Kopien, Mahnungen und Zahlungserinnerungen ändern, soweit diese die Monatsaufstellungsüberschrift verwenden.
-
-Nach der Änderung mit zwei unterschiedlichen Kunden desselben Abrechnungsmonats den E-Mail-Betreff, den PDF-Anhangsnamen und die gedruckte Überschrift kontrollieren. Bei mehreren verbuchten Aufstellungen pro Kunde zusätzlich `LFD` prüfen. Test-E-Mails nicht versehentlich an Kunden versenden. Bei Bedarf die ursprüngliche Einstellung wiederherstellen und Delapro neu starten.
-
-Eine Programmänderung ist für die Unterscheidung nach Kundennummer nicht erforderlich. Soll nur der PDF-Dateiname geändert werden, während Betreff und gedruckte Überschrift unverändert bleiben, wäre eine Erweiterung des Exportablaufs erforderlich.
-
-Weitere Hinweise zum E-Mail-Versand: [E-Mail-Probleme](E-Mail-Probleme.md).
