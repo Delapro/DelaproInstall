@@ -125,6 +125,9 @@ Update-DelaproGhostscript -PathDelaproGhostscript "$($DLPPath)\LASER" -Verbose
 # Delapro-EPS-File aktualisieren
 Update-DelaproEPSFile -PathDelaproGhostscript "$DlpPath\LASER" -Printer (Get-Printer -Name "DelaproMail") -Verbose
 
+# *GHOSTPDF*.BAT-Dateien testen
+Test-DelaproGhostscript -PathDelaproGhostscript "$($DlpPath)\LASER" -Verbose
+
 # DelaproMail-Druckertreiber installieren
 Install-DelaproMailPrinter -Verbose
 
