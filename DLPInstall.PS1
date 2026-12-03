@@ -2257,6 +2257,146 @@ Function Test-DelaproGhostscript {
     }
 }
 
+# Ergaenzung fuer DLPInstall.PS1 (Windows PowerShell 5.1 / PowerShell 7)
+# Statische Prüfung von *Ghost*.BAT auf das Delapro-PDF/A-3b-Aufrufmuster.
+# Nur Lesen: keine Druckauftraege, keine Aenderung von BAT-Dateien.
+function Test-DelaproPDFA3 {
+    [CmdletBinding()]
+    param(
+        [string]$PathDelaproGhostscript = 'C:\DELAPRO\LASER',
+        [version]$MinimumVersion = [version]'9.50'
+    )
+
+    $ergebnisse = New-Object 'System.Collections.Generic.List[object]'
+    function Add-PDFAErgebnis {
+        param([string]$Bat, [string]$Status, [string]$Pruefung, [string]$Details)
+        $ergebnisse.Add([pscustomobject]@{
+            BAT = $Bat
+            Status = $Status
+            Pruefung = $Pruefung
+            Details = $Details
+        })
+    }
+
+    try {
+        $eintrag = Get-Item -LiteralPath $PathDelaproGhostscript -ErrorAction Stop
+        if ($eintrag.PSIsContainer) {
+            $dateien = @(Get-ChildItem -LiteralPath $eintrag.FullName -Filter '*Ghost*.BAT' -File -ErrorAction Stop | Sort-Object Name)
+        } elseif ($eintrag.Extension -ieq '.bat') {
+            $dateien = @($eintrag)
+        } else {
+            throw 'Es muss eine BAT-Datei oder ein Verzeichnis angegeben werden.'
+        }
+        if ($dateien.Count -eq 0) { throw 'Keine *Ghost*.BAT gefunden.' }
+    } catch {
+        Add-PDFAErgebnis $PathDelaproGhostscript 'FEHLER' 'BAT-Suche' $_.Exception.Message
+        return $ergebnisse.ToArray()
+    }
+
+    foreach ($datei in $dateien) {
+        $bat = $datei.FullName
+        try {
+            $inhalt = [IO.File]::ReadAllText($bat)
+            # Kommentarzeilen ausfiltern, damit alte, auskommentierte Parameter nicht als aktiv gelten.
+            $aktiveZeilen = @($inhalt -split '\r?\n' | Where-Object {
+                $_ -notmatch '^\s*(?:@?REM(?:\s|$)|::)' -and $_ -notmatch '^\s*$'
+            })
+            $aktiv = $aktiveZeilen -join "`n"
+            $aufrufeInEinerZeile = $aktiv -replace '\^[ \t]*\n', ' '
+
+            # Nicht jede *Ghost*.BAT erzeugt PDFs: beispielsweise Hilfs-/Nachbearbeitungsskripte.
+            if ($aktiv -notmatch '(?i)-sDEVICE\s*=\s*pdfwrite') {
+                Add-PDFAErgebnis $bat 'INFO' 'PDF/A-3b' 'Kein pdfwrite-Aufruf erkannt; keine PDF/A-3b-Bewertung.'
+                continue
+            }
+
+            # 1. In der BAT konfigurierte Ghostscript-Version(en) pruefen.
+            $versionen = New-Object 'System.Collections.Generic.List[string]'
+            foreach ($m in [regex]::Matches($aktiv,
+                    '(?im)^\s*@?SET\s+"?GSVERSION\s*=\s*(?<v>\d+\.\d+(?:\.\d+)?)\s*"?\s*$')) {
+                $versionen.Add($m.Groups['v'].Value)
+            }
+            foreach ($m in [regex]::Matches($aktiv,
+                    '(?im)^\s*@?SET\s+"?GSDIR(?:BIN)?\s*=\s*[^\r\n]*?[\\/]gs(?<v>\d+\.\d+(?:\.\d+)?)[\\/]')) {
+                $versionen.Add($m.Groups['v'].Value)
+            }
+            $eindeutigeVersionen = @($versionen | Select-Object -Unique)
+            if ($eindeutigeVersionen.Count -eq 0) {
+                Add-PDFAErgebnis $bat 'WARNUNG' 'Ghostscript-Version' 'Version im BAT-Text nicht eindeutig ermittelbar; EXE mit --version pruefen.'
+            } else {
+                foreach ($nummer in $eindeutigeVersionen) {
+                    $version = [version]$nummer
+                    if ($version -lt $MinimumVersion) {
+                        Add-PDFAErgebnis $bat 'FEHLER' 'Ghostscript-Version' "$nummer ist kleiner als $MinimumVersion; BAT aktualisieren."
+                    } else {
+                        Add-PDFAErgebnis $bat 'OK' 'Ghostscript-Version (konfiguriert)' "$nummer >= $MinimumVersion (tatsaechliche EXE gesondert pruefen)"
+                    }
+                }
+            }
+
+            # 2. Die eigene PostScript-Definition muss neben der BAT liegen.
+            $ps = Join-Path $datei.DirectoryName 'PDFA_Delapro.ps'
+            if (-not (Test-Path -LiteralPath $ps -PathType Leaf)) {
+                Add-PDFAErgebnis $bat 'FEHLER' 'PDFA_Delapro.ps' "Datei fehlt: $ps"
+            } else {
+                $psInhalt = [IO.File]::ReadAllText($ps)
+                if ($psInhalt -match '/DestOutputProfile' -and
+                    $psInhalt -match '/OutputIntents' -and
+                    $psInhalt -match '/PDFAICCProfile') {
+                    Add-PDFAErgebnis $bat 'OK' 'PDFA_Delapro.ps' $ps
+                } else {
+                    Add-PDFAErgebnis $bat 'FEHLER' 'PDFA_Delapro.ps' 'OutputIntent/ICC-Profil-Anbindung unvollstaendig; Datei pruefen.'
+                }
+            }
+
+            # 3. Pfadvariable aus dem vorher erstellten BAT-Muster.
+            if ($aktiv -match '(?im)^\s*@?SET\s+"?PDFADEF\s*=\s*%~dp0PDFA_Delapro\.ps"?\s*$') {
+                Add-PDFAErgebnis $bat 'OK' 'PDFADEF-Variable' 'Zeigt auf die PS-Datei neben der BAT.'
+            } else {
+                Add-PDFAErgebnis $bat 'FEHLER' 'PDFADEF-Variable' 'Erwartet: SET "PDFADEF=%~dp0PDFA_Delapro.ps"'
+            }
+
+            # 4. Pruefung der tatsaechlichen Kommandozeilen, nicht nur beliebiger Textstellen.
+            $muster = '(?im)^\s*(?:"?%GSEXE%"?|"?%GSDIRBIN%\\gswin(?:32|64)c\.exe"?)\s+(?<args>[^\r\n]*)'
+            $aufrufe = [regex]::Matches($aufrufeInEinerZeile, $muster)
+            if ($aufrufe.Count -eq 0) {
+                Add-PDFAErgebnis $bat 'FEHLER' 'Ghostscript-Aufruf' 'Aufruf nicht erkannt; bitte manuell pruefen (GSEXE oder GSDIRBIN).'
+                continue
+            }
+            $nummer = 0
+            foreach ($aufruf in $aufrufe) {
+                $nummer++
+                $argumente = $aufruf.Groups['args'].Value
+                $pflicht = [ordered]@{
+                    'pdfwrite'                        = '(?i)-sDEVICE=pdfwrite\b'
+                    'PDF/A-3'                         = '(?i)-dPDFA=3\b'
+                    'PDF/A-Fehlerrichtlinie'           = '(?i)-dPDFACompatibilityPolicy=2\b'
+                    'RGB-Farbstrategie'                = '(?i)-sColorConversionStrategy=RGB\b'
+                    'ICC-Leseerlaubnis'                = '(?i)--permit-file-read=%ICCFILE%'
+                    'ICC-Profiluebergabe'              = '(?i)-sPDFAICCProfile=%ICCFILE%'
+                }
+                foreach ($pruefung in $pflicht.Keys) {
+                    if ($argumente -match $pflicht[$pruefung]) {
+                        Add-PDFAErgebnis $bat 'OK' "Aufruf $nummer: $pruefung" 'Parameter vorhanden.'
+                    } else {
+                        Add-PDFAErgebnis $bat 'FEHLER' "Aufruf $nummer: $pruefung" 'Parameter fehlt oder weicht ab; BAT aktualisieren.'
+                    }
+                }
+                $iDef = $argumente.IndexOf('%PDFADEF%', [StringComparison]::OrdinalIgnoreCase)
+                $iEps = $argumente.IndexOf('%EPSFILE%', [StringComparison]::OrdinalIgnoreCase)
+                if ($iDef -ge 0 -and $iEps -gt $iDef) {
+                    Add-PDFAErgebnis $bat 'OK' "Aufruf $nummer: PS/EPS-Reihenfolge" '%PDFADEF% vor %EPSFILE%.'
+                } else {
+                    Add-PDFAErgebnis $bat 'FEHLER' "Aufruf $nummer: PS/EPS-Reihenfolge" 'Erwartet: "%PDFADEF%" vor "%EPSFILE%".'
+                }
+            }
+        } catch {
+            Add-PDFAErgebnis $bat 'FEHLER' 'BAT-Auswertung' $_.Exception.Message
+        }
+    }
+    return $ergebnisse.ToArray()
+}
+
 Function Install-EdgeChromium {
 	[CmdletBinding()]
 	Param(
