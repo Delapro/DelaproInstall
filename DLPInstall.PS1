@@ -3133,25 +3133,44 @@ Function Test-Java {
 }
 
 Function Get-OpenJDK {
-	[CmdletBinding()]
-	Param(
-		[Validateset("x64", "x86")]
-		[System.String]$Platform="x64"
-	)
+    [CmdletBinding()]
+    Param(
+        [ValidateSet("x64", "x86")]
+        [System.String]$Platform = "x64"
+    )
 
-	If ($Platform -eq 'x64') {
-		$j = Get-ChildItem "$($env:ProgramFiles)\Amazon Corretto\" "Java.exe" -Recurse
-	} else {
-		$j = Get-ChildItem "$(${env:ProgramFiles(x86)})\Amazon Corretto\" "Java.exe" -Recurse
-	}
-	If ($j) {
-		If ($j -is [array]) {
-			# TODO: Sortieren, damit man die neueste Version zurück bekommt
-			$j = $j[0]
-		}
-		Write-Verbose "Java: $j"
-		$j
-	}
+    if ($Platform -eq 'x64') {
+        $j = Get-ChildItem `
+            "$env:ProgramFiles\Amazon Corretto\" `
+            -Filter "java.exe" -Recurse `
+            -ErrorAction SilentlyContinue
+    } else {
+        $j = Get-ChildItem `
+            "${env:ProgramFiles(x86)}\Amazon Corretto\" `
+            -Filter "java.exe" -Recurse `
+            -ErrorAction SilentlyContinue
+    }
+
+    # NEU: Fallback auf Java aus PATH
+    if (-not $j) {
+        $javaCommand = Get-Command java.exe `
+            -CommandType Application `
+            -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+
+        if ($javaCommand) {
+            # FileInfo statt String zurückgeben!
+            $j = Get-Item -LiteralPath $javaCommand.Source
+        }
+    }
+
+    if ($j) {
+        if ($j -is [array]) {
+            $j = $j[0]
+        }
+        Write-Verbose "Java: $j"
+        $j
+    }
 }
 
 # Prüft ob Java 8 vorhanden ist, dazu wird die aktuelleste JAVA.EXE ermittelt, gestartet und die Versionsinfo geholt
@@ -3230,13 +3249,12 @@ Function Install-VeraPDF {
     <com.izforge.izpack.panels.target.TargetPanel id="install_dir">
         <installpath>$veraPDFInstallPath</installpath>
     </com.izforge.izpack.panels.target.TargetPanel>
-    <com.izforge.izpack.panels.packs.PacksPanel id="sdk_pack_select">
-        <pack index="0" name="veraPDF GUI" selected="true"/>
-        <pack index="1" name="veraPDF Batch files" selected="true"/>
-        <pack index="2" name="veraPDF Corpus and Validation model" selected="false"/>
-        <pack index="3" name="veraPDF Documentation" selected="true"/>
-        <pack index="4" name="veraPDF Sample Plugins" selected="false"/>
-    </com.izforge.izpack.panels.packs.PacksPanel>
+	<com.izforge.izpack.panels.packs.PacksPanel id="sdk_pack_select">
+    	<pack index="0" name="veraPDF GUI" selected="true"/>
+    	<pack index="1" name="veraPDF CLI" selected="true"/>
+    	<pack index="2" name="veraPDF Documentation" selected="false"/>
+    	<pack index="3" name="veraPDF Sample Plugins" selected="false"/>
+	</com.izforge.izpack.panels.packs.PacksPanel>
     <com.izforge.izpack.panels.install.InstallPanel id="install"/>
     <com.izforge.izpack.panels.finish.FinishPanel id="finish"/>
 </AutomatedInstallation>
