@@ -8075,7 +8075,7 @@ Function Install-Delapro {
 		[Validateset("Main", "Zert", "Chart", "Image", "Preise",
 					 "Acrobatx64", "Acrobat", "AcrobatConfig", "Chrome", "Thunderbird",
 					 "Thunderbirdx64", 
-					 "eDocPrintPro", "Mailer", "AnyDesk", 'RustDesk', "Teamviewer", 
+					 "eDocPrintPro", "Mailer", "AnyDesk", 'RustDesk',  
 					 "ImportBackup", "ImportBackupFile", "ImportData", "CopyGame", "AntiMalware",
 					 "EdgeChromium", 'RegCombitx64Proxy' )]
 		[string[]]$InstallSwitch,
@@ -8226,9 +8226,8 @@ Function Install-Delapro {
 		throw "Delapropfad konnte nicht angelegt werden!"
 	}
 
-	# ab hier beginnen die eigentlichen Installationsroutinen
+	# ab hier beginnen die eigentlichen Installationsroutinen, sollte vielleicht ganz raus, da nun Teamviewer nicht mehr installiert werden soll, oder?
 	If ($InstallSwitch -contains "TeamViewer") {
-		Install-Teamviewer -TempDirectory $DLPInstPath -DestinationPath "$($DLPPath)" -CreateDesktopLink "easy Internet Fernwartung (Teamviewer).lnk"
 		Install-AnyDesk -TempDirectory $DLPInstPath -DestinationPath "$($DLPPath)" -NoDesktopLink
 		Install-RustDesk -TempDirectory $DLPInstPath -DestinationPath "$($DLPPath)" -Verbose
 	}
@@ -8373,7 +8372,7 @@ Function Install-DelaproTestSetup {
 			DlpPath = $DlpPath
 			DlpGamePath = $DlpGamePath
 			DlpInstPath = $DlpInstPath
-			InstallSwitch = @('Main', 'Image', 'Chart', 'Zert', 'Preise', 'TeamViewer', 'AnyDesk', 'RustDesk', 'Mailer',
+			InstallSwitch = @('Main', 'Image', 'Chart', 'Zert', 'Preise', 'AnyDesk', 'RustDesk', 'Mailer',
 							  'eDocPrintPro', 'Acrobatx64', 'Thunderbirdx64', 'RegCombitx64Proxy', 'Chrome', 'CopyGame',
 							  'AntiMalware')	
 		}
@@ -8382,7 +8381,7 @@ Function Install-DelaproTestSetup {
 			DlpPath = $DlpPath
 			DlpGamePath = $DlpGamePath
 			DlpInstPath = $DlpInstPath
-			InstallSwitch = @('Main', 'Image', 'Chart', 'Zert', 'Preise', 'TeamViewer', 'AnyDesk', 'RustDesk', 'Mailer',
+			InstallSwitch = @('Main', 'Image', 'Chart', 'Zert', 'Preise', 'AnyDesk', 'RustDesk', 'Mailer',
 							'eDocPrintPro', 'Acrobat', 'Thunderbird', 'Chrome', 'CopyGame',
 							'AntiMalware')
 		}
@@ -8410,7 +8409,7 @@ Function Install-DelaproNetClientSetup {
 		DlpPath = $DlpPath
 		DlpGamePath = $DlpGamePath
 		DlpInstPath = $DlpInstPath
-		InstallSwitch = @('Main', 'Image', 'Chart', 'Zert', 'TeamViewer', 'AnyDesk', 'RustDesk', 'Mailer',
+		InstallSwitch = @('Main', 'Image', 'Chart', 'Zert', 'AnyDesk', 'RustDesk', 'Mailer',
 							'eDocPrintPro')	
 	}
 
@@ -8517,7 +8516,7 @@ $DelaproInstParameter = @{
 	DlpPath = $DlpPath
 	DlpGamePath = $DlpGamePath
 	DlpInstPath = $DlpInstPath
-	InstallSwitch = @('Main', 'Image', 'Chart', 'Zert', 'Preise', 'TeamViewer', 'AnyDesk', 'RustDesk', 'Mailer',
+	InstallSwitch = @('Main', 'Image', 'Chart', 'Zert', 'Preise', 'AnyDesk', 'RustDesk', 'Mailer',
 					  'eDocPrintPro', 'Acrobat', 'Thunderbird', 'Chrome', 'CopyGame',
 					  'AntiMalware')
 }
@@ -8527,7 +8526,7 @@ $DelaproInstParameterFromBackup = @{
 	DlpPath = $DlpPath
 	DlpGamePath = $DlpGamePath
 	DlpInstPath = $DlpInstPath
-	InstallSwitch = @('Main', 'Image', 'Chart', 'Zert', 'TeamViewer', 'AnyDesk', 'RustDesk', 'Mailer',
+	InstallSwitch = @('Main', 'Image', 'Chart', 'Zert', 'AnyDesk', 'RustDesk', 'Mailer',
 					  'eDocPrintPro', 'Acrobat', 'Thunderbird', 'Chrome', 'CopyGame',
 					  'ImportBackup', 'AntiMalware')
 }
@@ -8538,7 +8537,7 @@ $DelaproInstParameterMitDataImport = @{
 	DlpPath = $DlpPath
 	DlpGamePath = $DlpGamePath
 	DlpInstPath = $DlpInstPath
-	InstallSwitch = @('Main', 'Image', 'Chart', 'Zert', 'TeamViewer', 'AnyDesk', 'RustDesk', 'Mailer',
+	InstallSwitch = @('Main', 'Image', 'Chart', 'Zert', 'AnyDesk', 'RustDesk', 'Mailer',
 					  'eDocPrintPro', 'CopyGame', 'ImportData')
 	ImportDataPath = 'D:\Delapro'
 }
