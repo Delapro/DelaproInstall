@@ -7565,14 +7565,16 @@ Function Add-VolumeToBackupXML {
 		If (Test-Path $backXMLFile) {
 			$backupXML = [xml](Get-Content $backXMLFile)
 		} else {
-			$backupXML = [xml]@"
-			<?xml version="1.0" encoding="ISO-8859-1"?>
-			<DELAPRO>
-			  <EASYBACKUP32 Version="1">
-				<BackupVolumeGUIDs Comment="Hier Volume-GUIDS anhängen"/>
-			  </EASYBACKUP32>
-			</DELAPRO>			
+$xmlText = @"
+    <?xml version="1.0" encoding="ISO-8859-1"?>
+    <DELAPRO>
+      <EASYBACKUP32 Version="1">
+        <BackupVolumeGUIDs Comment="Hier Volume-GUIDS anhängen"/>
+      </EASYBACKUP32>
+    </DELAPRO>
 "@
+
+			$backupXML = [xml]($xmlText.Trim())
 		}
 
 		$added = $false
