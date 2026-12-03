@@ -4203,33 +4203,47 @@ Function Install-AnyDesk {
 		[System.String]$CreateDesktopLink="easy Internet Fernwartung (AnyDesk).lnk",
 		[Switch]$NoDesktopLink
 	)
-
 	If (Test-Path $DestinationPath) {
 		If (-not (Test-Path $tempDirectory)) {
 			New-Item $tempDirectory -ItemType Directory
 		}
+
+		# NEU: Fernwartungsverzeichnis unabhängig von TeamViewer anlegen
+		If (-Not (Test-Path $DestinationPath\Fernwartung)) {
+			New-Item -Path $DestinationPath\Fernwartung -Type Directory
+		}
+
 		# AnyDesk Fernwartung einrichten
-		Start-BitsTransfer 'https://download.anydesk.com/AnyDesk.exe'  -Destination $tempDirectory
-		# prüfen, ob es sich überhaupt um eine neuere Version handelt
-		If (([Version](Get-Item -Path $tempDirectory\AnyDesk.exe).VersionInfo.ProductVersion) -gt ([Version](Get-Item -Path $DestinationPath\Fernwartung\AnyDesk.exe).VersionInfo.ProductVersion)) {
-			Unblock-File "$($tempDirectory)AnyDesk.exe"
-			If (-Not (Test-Path $DestinationPath\Fernwartung)) {
-				New-Item -path $DestinationPath\Fernwartung -Type Directory
-			}
-			If (Test-Path -Path "$($DestinationPath)\Fernwartung\AnyDesk.exe") {
-				# alte Version umbennen, damit es keine Fehlermeldung gibt, falls diese gerade aktiv ist
-				If (Test-Path -Path "$($DestinationPath)\Fernwartung\AnyDesk.exe.alt") {
-					Remove-Item -Path "$($DestinationPath)\Fernwartung\AnyDesk.exe.alt"
+		$downloadFile = Join-Path -Path $tempDirectory -ChildPath 'AnyDesk.exe'
+		Start-BitsTransfer 'https://download.anydesk.com/AnyDesk.exe' -Destination $downloadFile
+
+		# NEU: prüfen, ob eine Neuinstallation oder eine neuere Version vorliegt
+		If (
+			(-Not (Test-Path "$DestinationPath\Fernwartung\AnyDesk.exe")) -or
+			(
+				([Version](Get-Item -Path $downloadFile).VersionInfo.ProductVersion) -gt
+				([Version](Get-Item -Path "$DestinationPath\Fernwartung\AnyDesk.exe").VersionInfo.ProductVersion)
+			)
+		) {
+			Unblock-File $downloadFile
+
+			If (Test-Path -Path "$DestinationPath\Fernwartung\AnyDesk.exe") {
+				# alte Version umbenennen, damit es keine Fehlermeldung gibt,
+				# falls diese gerade aktiv ist
+				If (Test-Path -Path "$DestinationPath\Fernwartung\AnyDesk.exe.alt") {
+					Remove-Item -Path "$DestinationPath\Fernwartung\AnyDesk.exe.alt"
 				}
-				Rename-Item -Path "$($DestinationPath)\Fernwartung\AnyDesk.exe" -NewName "$($DestinationPath)\Fernwartung\AnyDesk.exe.alt"
+				Rename-Item -Path "$DestinationPath\Fernwartung\AnyDesk.exe" -NewName "AnyDesk.exe.alt"
 			}
-			Copy-Item $tempDirectory\AnyDesk.exe $DestinationPath\Fernwartung -Force
+
+			Copy-Item $downloadFile "$DestinationPath\Fernwartung" -Force
+
 			If (-Not ($NoDesktopLink)) {
 				# Link auf Desktop erstellen, Text: easy Internet Fernwartung (AnyDesk)
 				If (Test-Admin) {
-					New-FileShortcut -FileTarget "$($DestinationPath)\Fernwartung\AnyDesk.exe" -Arguments '--silent' -LinkFilename $CreateDesktopLink
+					New-FileShortcut -FileTarget "$DestinationPath\Fernwartung\AnyDesk.exe" -Arguments '--silent' -LinkFilename $CreateDesktopLink
 				} else {
-					New-FileShortcut -FileTarget "$($DestinationPath)\Fernwartung\AnyDesk.exe" -Arguments '--silent' -LinkFilename $CreateDesktopLink -Folder (Get-DesktopFolder -CurrentUser)
+					New-FileShortcut -FileTarget "$DestinationPath\Fernwartung\AnyDesk.exe" -Arguments '--silent' -LinkFilename $CreateDesktopLink -Folder (Get-DesktopFolder -CurrentUser)
 				}
 			}
 		} else {
