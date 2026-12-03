@@ -2377,17 +2377,17 @@ function Test-DelaproPDFA3 {
                 }
                 foreach ($pruefung in $pflicht.Keys) {
                     if ($argumente -match $pflicht[$pruefung]) {
-                        Add-PDFAErgebnis $bat 'OK' "Aufruf $nummer: $pruefung" 'Parameter vorhanden.'
+                        Add-PDFAErgebnis $bat 'OK' "Aufruf $($nummer): $pruefung" 'Parameter vorhanden.'
                     } else {
-                        Add-PDFAErgebnis $bat 'FEHLER' "Aufruf $nummer: $pruefung" 'Parameter fehlt oder weicht ab; BAT aktualisieren.'
+                        Add-PDFAErgebnis $bat 'FEHLER' "Aufruf $($nummer): $pruefung" 'Parameter fehlt oder weicht ab; BAT aktualisieren.'
                     }
                 }
                 $iDef = $argumente.IndexOf('%PDFADEF%', [StringComparison]::OrdinalIgnoreCase)
                 $iEps = $argumente.IndexOf('%EPSFILE%', [StringComparison]::OrdinalIgnoreCase)
                 if ($iDef -ge 0 -and $iEps -gt $iDef) {
-                    Add-PDFAErgebnis $bat 'OK' "Aufruf $nummer: PS/EPS-Reihenfolge" '%PDFADEF% vor %EPSFILE%.'
+                    Add-PDFAErgebnis $bat 'OK' "Aufruf $($nummer): PS/EPS-Reihenfolge" '%PDFADEF% vor %EPSFILE%.'
                 } else {
-                    Add-PDFAErgebnis $bat 'FEHLER' "Aufruf $nummer: PS/EPS-Reihenfolge" 'Erwartet: "%PDFADEF%" vor "%EPSFILE%".'
+                    Add-PDFAErgebnis $bat 'FEHLER' "Aufruf $($nummer): PS/EPS-Reihenfolge" 'Erwartet: "%PDFADEF%" vor "%EPSFILE%".'
                 }
             }
         } catch {
