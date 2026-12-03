@@ -2000,7 +2000,8 @@ Function Test-DelaproGhostscript {
         [Alias('Arbeitsverzeichnis')]
         [System.String]$DlpPath,
         [switch]$GhostscriptTest,
-        [switch]$PassThru
+        [switch]$PassThru,
+		[switch]$PDFA3Check
     )
 
     $Ergebnisse = New-Object 'System.Collections.Generic.List[object]'
@@ -2225,6 +2226,9 @@ Function Test-DelaproGhostscript {
                             } finally { Pop-Location }
                             if ($rc -ne 0) { throw "Exitcode $rc - $($version -join ' ')" }
                             Add-Ergebnis $bat 'Ghostscript / Versionstest' 'OK' ($version -join ' ')
+							if ($PDFA3Check -and ([version](($version -join ' ').Trim()) -lt [version]'9.50')) {
+							   	Add-Ergebnis $bat 'Ghostscript / Mindestversion' 'FEHLER' "Installierte EXE-Version $($version -join ' ') ist kleiner als 9.50."
+							}
                         } catch { Add-Ergebnis $bat 'Ghostscript / Versionstest' 'FEHLER' $_.Exception.Message }
                     }
                 }
@@ -2245,6 +2249,12 @@ Function Test-DelaproGhostscript {
             }
         } catch { Add-Ergebnis $bat 'BAT-Auswertung' 'FEHLER' $_.Exception.Message }
     }
+
+	if ($PDFA3Check) {
+		foreach ($eintrag in @(Test-DelaproPDFA3 -PathDelaproGhostscript $PathDelaproGhostscript)) {
+			Add-Ergebnis $eintrag.BAT $eintrag.Pruefung $eintrag.Status $eintrag.Details
+		}
+	}
 
     $fehler = @($Ergebnisse | Where-Object Status -eq 'FEHLER')
     $warnungen = @($Ergebnisse | Where-Object Status -eq 'WARNUNG')
