@@ -1196,7 +1196,11 @@ Install-Maven -Verbose  # noch nicht komplett implementiert!
 ### VeraPDF
 
 ```Powershell
+# fällt demnächst raus!
 Install-VeraPDF -Verbose
+
+# bitte diesen Aufruf und das separate Repository verwenden! https://github.com/Delapro/PS-E-Rechnung
+Invoke-DelaproERechnungDownloadAndInit
 ```
 
 ### Python 3.x
