@@ -3471,22 +3471,40 @@ Function Test-VeraPDF {
 }
 
 Function Invoke-VeraPDFCheck {
-	[CmdletBinding()]
-	Param(
-		[System.String]$pdfFile,
-		[System.String]$VeraPDFPath="$env:USERPROFILE\veraPDF"
-	)
+    [CmdletBinding()]
+    Param(
+        [Parameter(Mandatory=$true)]
+        [String]$pdfFile,
 
-	$veraPdf = Join-Path -Path $VeraPDFPath -ChildPath 'verapdf.bat'
+        [String]$VeraPDFPath = "$env:USERPROFILE\veraPDF",
 
-	If (Test-VeraPDF $VeraPDFPath) {
-		# $arg = @('--format', 'xml', $Pdffile)
-		Write-Verbose "Starte $veraPdf"
-		# Write-Verbose "Args $arg"
-		# Start-Process -Wait -PassThru -FilePath $veraPdf -ArgumentList $arg -NoNewWindow | Out-String -OutVariable erg
-		& $veraPdf --format xml $pdfFile | Out-String -OutVariable erg
-		[xml]$erg
-	}
+        [ValidateSet('0','1a','1b','2a','2b','2u',
+                     '3a','3b','3u','4','4e','4f',
+                     'ua1','ua2')]
+        [String]$Flavour = '0'
+    )
+
+    Initialize-OpenJDK
+
+    $veraPdf = Join-Path $VeraPDFPath 'verapdf.bat'
+
+    If (-not (Test-Path -LiteralPath $veraPdf -PathType Leaf)) {
+        throw 'veraPDF wurde nicht gefunden.'
+    }
+
+    If (-not (Test-Path -LiteralPath $pdfFile -PathType Leaf)) {
+        throw "PDF-Datei wurde nicht gefunden: $pdfFile"
+    }
+
+    Write-Verbose "Prüfe: $pdfFile"
+    Write-Verbose "Prüfprofil: $Flavour"
+
+    $erg = & $veraPdf --format xml --flavour $Flavour $pdfFile |
+        Out-String
+
+    [xml]$result = $erg
+
+    return $result
 }
 
 # installiert die Windowsversion von ImageMagick
