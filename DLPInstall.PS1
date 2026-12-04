@@ -3372,6 +3372,33 @@ Function Test-OpenJDK {
 	}
 }
 
+Function Initialize-OpenJDK {
+    [CmdletBinding()]
+    Param(
+        [ValidateSet('x64', 'x86')]
+        [String]$Platform = 'x64'
+    )
+
+    $Java = Get-OpenJDK -Platform $Platform
+
+    If (-not $Java) {
+        throw 'OpenJDK wurde nicht gefunden.'
+    }
+
+    $JavaBin = $Java.DirectoryName
+    $env:JAVA_HOME = Split-Path -Path $JavaBin -Parent
+
+    # Java an erster Stelle im PATH eintragen,
+    # vorhandenen identischen Eintrag entfernen
+    $PathEntries = $env:Path -split ';' |
+        Where-Object { $_ -and $_ -ne $JavaBin }
+
+    $env:Path = (@($JavaBin) + @($PathEntries)) -join ';'
+
+    Write-Verbose "JAVA_HOME: $env:JAVA_HOME"
+    Write-Verbose "Java: $($Java.FullName)"
+}
+
 # installiert VeraPDF
 Function Install-VeraPDF {
 	[CmdletBinding()]
