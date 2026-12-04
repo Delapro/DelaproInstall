@@ -1200,7 +1200,8 @@ Install-Maven -Verbose  # noch nicht komplett implementiert!
 Install-VeraPDF -Verbose
 
 # bitte diesen Aufruf und das separate Repository verwenden! https://github.com/Delapro/PS-E-Rechnung
-Invoke-DelaproERechnungDownloadAndInit
+# DOT-Sourcing ist wichtig!
+. Invoke-DelaproERechnungDownloadAndInit
 ```
 
 ### Python 3.x
