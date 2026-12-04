@@ -769,18 +769,58 @@ Function New-PowershellScriptShortcut {
 }
 
 Function Invoke-GithubRawDownload {
-	[CmdletBinding()]
-	Param(
-		[String]$Repository,
-		[String[]]$Files
-	)
+    [CmdletBinding()]
+    Param(
+        [String]$Repository,
+        [String[]]$Files,
+        [String]$Branch = 'master'
+    )
 
-	$githubDLUrl = "https://raw.githubusercontent.com/Delapro/$Repository/master/"
-	foreach ($file in $Files) {
-		$dl = $githubDLUrl + $file
-		Write-Verbose "Download von: $dl"
-		Start-BitsTransfer $dl
-	}
+    $githubDLUrl = "https://raw.githubusercontent.com/Delapro/$Repository/$Branch/"
+
+    foreach ($file in $Files) {
+        $dl = $githubDLUrl + $file
+        Write-Verbose "Download von: $dl"
+        Start-BitsTransfer $dl
+    }
+}
+
+Function Invoke-DelaproERechnungDownloadAndInit {
+    [CmdletBinding()]
+    Param(
+        [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9._/-]*$')][String]$Ref = 'main',
+        [ValidatePattern('^[a-fA-F0-9]{64}$')][String]$SHA256,
+        [String]$CachePath = "$env:LOCALAPPDATA\Delapro\PSERechnung\Scripts",
+        [Switch]$InstallMissing,
+        [Switch]$Update,
+        [Switch]$Offline
+    )
+    if ($Offline -and ($InstallMissing -or $Update)) { throw '-Offline kann nicht mit Installation/Update kombiniert werden.' }
+    if ($Ref -match '\.\.|//') { throw 'Ungueltige Git-Referenz.' }
+    $CachePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($CachePath)
+    [void](New-Item -ItemType Directory -Path $CachePath -Force -ErrorAction Stop)
+    $refKey = $Ref -replace '/', '_'
+    $scriptFile = Join-Path $CachePath "PS-E-Rechnung-$refKey.PS1"
+    if (-not $Offline) {
+        $tmpFile = Join-Path $CachePath ([guid]::NewGuid().ToString('N') + '.ps1')
+        try {
+            $url = "https://raw.githubusercontent.com/Delapro/PS-E-Rechnung/$Ref/PS-E-Rechnung.PS1"
+            Write-Verbose "Download: $url"
+            Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $tmpFile -ErrorAction Stop
+            if ($SHA256 -and (Get-FileHash -LiteralPath $tmpFile -Algorithm SHA256).Hash -ne $SHA256) { throw 'SHA256 stimmt nicht.' }
+            $tokens = $null; $parseErrors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($tmpFile,[ref]$tokens,[ref]$parseErrors)
+            if ($parseErrors.Count) { throw "PowerShell-Syntaxfehler: $($parseErrors -join '; ')" }
+            Move-Item -LiteralPath $tmpFile -Destination $scriptFile -Force -ErrorAction Stop
+        } finally { if (Test-Path -LiteralPath $tmpFile) { Remove-Item -LiteralPath $tmpFile -Force } }
+    }
+    if (-not (Test-Path -LiteralPath $scriptFile -PathType Leaf)) { throw 'Kein lokales Skript im Cache.' }
+    if ($SHA256 -and (Get-FileHash -LiteralPath $scriptFile -Algorithm SHA256).Hash -ne $SHA256) { throw 'SHA256 stimmt nicht.' }
+    $tokens = $null; $parseErrors = $null
+    $null = [System.Management.Automation.Language.Parser]::ParseFile($scriptFile,[ref]$tokens,[ref]$parseErrors)
+    if ($parseErrors.Count) { throw "PowerShell-Syntaxfehler: $($parseErrors -join '; ')" }
+    . $scriptFile
+    Initialize-ERechnung -InstallMissing:$InstallMissing -Update:$Update
 }
 
 Function Invoke-DelaproInstallNetDownloadAndInit {
