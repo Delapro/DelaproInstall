@@ -8679,15 +8679,71 @@ Function Install-DelaproNetClientSetup {
 }
 
 Function New-Password {
-    param (
+    [CmdletBinding()]
+    Param (
         [Parameter(Mandatory)]
-        [int] $length,
-        [int] $NonAlphanumericChars = 1
+        [ValidateRange(1, 128)]
+        [int]$length,
+
+        [ValidateRange(0, 128)]
+        [int]$NonAlphanumericChars = 1
     )
 
-    # einfachste Variante: -join([char[]](33..122) | Get-Random -Count 10)
-    Add-Type -AssemblyName 'System.Web'
-    return [System.Web.Security.Membership]::GeneratePassword($length, $NonAlphanumericChars)
+    If ($NonAlphanumericChars -gt $length) {
+        throw "Die Anzahl der Sonderzeichen darf die Passwortlänge nicht überschreiten."
+    }
+
+    $alphanumeric = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+    $special = '!@#$%^&*()_-+=[{]};:>|./?'
+    $allChars = $alphanumeric + $special
+
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $buffer = [byte[]]::new(1)
+
+    # Kryptografisch sichere Zufallszahl ohne Modulo-Bias
+    Function Get-CryptoRandomIndex {
+        Param ([int]$MaxExclusive)
+
+        $limit = 256 - (256 % $MaxExclusive)
+
+        Do {
+            $rng.GetBytes($buffer)
+        } While ($buffer[0] -ge $limit)
+
+        return ([int]$buffer[0] % $MaxExclusive)
+    }
+
+    Try {
+        $password = [char[]]::new($length)
+
+        # Mindestanzahl an Sonderzeichen erzeugen
+        For ($i = 0; $i -lt $NonAlphanumericChars; $i++) {
+            $password[$i] = $special[
+                (Get-CryptoRandomIndex $special.Length)
+            ]
+        }
+
+        # Restliche Zeichen erzeugen
+        For ($i = $NonAlphanumericChars; $i -lt $length; $i++) {
+            $password[$i] = $allChars[
+                (Get-CryptoRandomIndex $allChars.Length)
+            ]
+        }
+
+        # Zeichen kryptografisch sicher mischen (Fisher-Yates)
+        For ($i = $password.Length - 1; $i -gt 0; $i--) {
+            $j = Get-CryptoRandomIndex ($i + 1)
+
+            $temp = $password[$i]
+            $password[$i] = $password[$j]
+            $password[$j] = $temp
+        }
+
+        return (-join $password)
+    }
+    Finally {
+        $rng.Dispose()
+    }
 }
 
 # Zum Anonymisieren aus Protokollausgaben, holt sich die aktuelle Windows Zwischenablage ersetzt host.domain.tld und user@domain.tld durch dummy.tld und user, gibt das Ergebnis auf der Konsole aus und kopiert es wieder in die Zwischenablage
