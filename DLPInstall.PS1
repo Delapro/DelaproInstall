@@ -8275,11 +8275,14 @@ Function Set-LaborIdentifikation {
 	)
 
 	$iniPath = "$DelaproPath\DLP_MAIN.INI"
-
-	$ini = Get-Content -Path $iniPath -Encoding byte
-	If ($ini[-1] -eq 0x1a) {
-		# Dateiendekennzeichen entfernen
-		$ini[0..($ini.Length-2)] | Set-Content -Path $iniPath -Encoding Byte
+	
+	$ini = [System.IO.File]::ReadAllBytes($iniPath)
+	
+	If ($ini.Length -gt 0 -and $ini[-1] -eq 0x1a) {
+	    # Dateiendekennzeichen entfernen
+	    $newIni = [byte[]]::new($ini.Length - 1)
+	    [System.Array]::Copy($ini, $newIni, $newIni.Length)
+	    [System.IO.File]::WriteAllBytes($iniPath, $newIni)
 	}
 
 	# Bitte beachten, wie die Zeilenenden zustandekommen!!
