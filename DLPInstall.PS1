@@ -912,7 +912,11 @@ Function Confirm-UTF8 {
 	)
 
 	switch -exact ($PSCmdlet.ParameterSetName) {
-		{ @('file') -contains $_}	{$Bytes = Get-Content $Path -Encoding Byte}
+	    { @('file') -contains $_} {
+	        $Bytes = [System.IO.File]::ReadAllBytes(
+	            (Resolve-Path -LiteralPath $Path -ErrorAction Stop).ProviderPath
+	        )
+	    }
 	}
 
 	[bool]$result=$false
