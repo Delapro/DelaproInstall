@@ -768,6 +768,302 @@ Function New-PowershellScriptShortcut {
 
 }
 
+function New-PowerShellHybridBatch {
+    <#
+    .SYNOPSIS
+        Creates a self-reading BAT/CMD file with embedded PowerShell code.
+    .DESCRIPTION
+        The generated file uses two markers to separate CMD, setup and user
+        code. The payload is stored as plain UTF-8 and dot-sourced at runtime.
+        Compatible with Windows PowerShell 5.1 and PowerShell 7 on Windows.
+    .PARAMETER Path
+        Output .bat or .cmd file. Its parent directory must exist.
+    .PARAMETER ScriptBlock
+        Code to embed. Values from the caller's scope are not serialized.
+    .PARAMETER PreferPowerShell7
+        Prefer pwsh.exe; fall back to Windows PowerShell 5.1.
+    .PARAMETER NoExit
+        Keep the PowerShell session open after executing the payload.
+    .PARAMETER NoProfile
+        Do not load PowerShell profiles.
+    .PARAMETER RunAsAdmin
+        Request UAC elevation when not already running as administrator.
+    .PARAMETER SetWorkingDirectory
+        Change to the directory containing the generated batch.
+    .PARAMETER MapUNCPath
+        Reuse a matching network drive or map the full UNC directory using
+        net use /persistent:no. Implies SetWorkingDirectory.
+    .PARAMETER ShortPrompt
+        Show the final start-directory name and subsequent subdirectories in
+        the prompt. Implies SetWorkingDirectory. Session only.
+    .PARAMETER Force
+        Allow replacing an existing output file.
+    .EXAMPLE
+        New-PowerShellHybridBatch -Path '.\!PowerShell-hier.bat' `
+            -PreferPowerShell7 -NoExit -NoProfile -MapUNCPath -ShortPrompt `
+            -ScriptBlock { }
+    .EXAMPLE
+        New-PowerShellHybridBatch -Path '.\psEasy.bat' `
+            -PreferPowerShell7 -NoExit -SetWorkingDirectory -ScriptBlock {
+                . (Join-Path $global:HybridBatchDirectory 'easy.PS1')
+            }
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Mandatory, Position = 0)]
+        [ValidateNotNullOrEmpty()]
+        [string]$Path,
+
+        [Parameter(Mandatory, Position = 1)]
+        [ValidateNotNull()]
+        [scriptblock]$ScriptBlock,
+
+        [switch]$PreferPowerShell7,
+        [switch]$NoExit,
+        [switch]$NoProfile,
+        [switch]$RunAsAdmin,
+        [switch]$SetWorkingDirectory,
+        [switch]$MapUNCPath,
+        [switch]$ShortPrompt,
+        [switch]$Force
+    )
+
+    $provider = $null
+    $drive = $null
+    $outPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+        $Path, [ref]$provider, [ref]$drive)
+    if ($provider.Name -ne 'FileSystem' -or
+        [IO.Path]::GetExtension($outPath) -notin @('.bat', '.cmd')) {
+        throw 'Path must identify a .bat or .cmd file on the file system.'
+    }
+    if (-not [IO.Directory]::Exists([IO.Path]::GetDirectoryName($outPath))) {
+        throw 'The output directory does not exist.'
+    }
+    if ([IO.File]::Exists($outPath) -and -not $Force) {
+        throw 'Output file already exists. Use -Force to replace it.'
+    }
+
+    $options = '-NoLogo'
+    if ($NoExit)    { $options += ' -NoExit' }
+    if ($NoProfile) { $options += ' -NoProfile' }
+
+    # Keep the loader short and ASCII-only for CMD. Dot-sourcing preserves
+    # functions and variables in the new interactive PowerShell session.
+    $loader = @'
+$global:HybridBatchPath=$env:DLP_HYBRID_SELF; $global:HybridBatchDirectory=[IO.Path]::GetDirectoryName($global:HybridBatchPath); try { $h=[IO.File]::ReadAllText($global:HybridBatchPath,[Text.Encoding]::UTF8) -split '(?m)^#--HYBRID-SETUP--#\r?$',2; if($h.Count -ne 2){throw 'Setup marker missing'}; $h=$h[1] -split '(?m)^#--HYBRID-CODE--#\r?$',2; if($h.Count -ne 2){throw 'Code marker missing'}; $hbRelaunched=$false; . ([scriptblock]::Create($h[0])); if($hbRelaunched){exit $hbRelaunchExitCode}; . ([scriptblock]::Create($h[1])) } catch { Write-Error -ErrorRecord $_ -ErrorAction Continue; __FAIL__ }
+'@
+    $loader = $loader.Trim().Replace('__FAIL__', $(if ($NoExit) { '' } else { 'exit 1' }))
+
+    $header = @'
+@echo off
+setlocal DisableDelayedExpansion
+set "DLP_HYBRID_SELF=%~f0"
+set "PSHOST=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+'@
+    if ($PreferPowerShell7) {
+        $header += "`r`n" + @'
+if exist "%ProgramFiles%\PowerShell\7\pwsh.exe" (
+    set "PSHOST=%ProgramFiles%\PowerShell\7\pwsh.exe"
+    goto :launch
+)
+if defined ProgramW6432 if exist "%ProgramW6432%\PowerShell\7\pwsh.exe" (
+    set "PSHOST=%ProgramW6432%\PowerShell\7\pwsh.exe"
+    goto :launch
+)
+for %%I in (pwsh.exe) do if not "%%~$PATH:I"=="" set "PSHOST=%%~$PATH:I"
+'@
+    }
+    $header += "`r`n:launch`r`n" + ('"%PSHOST%" {0} -Command "{1}"' -f $options, $loader)
+    $header += "`r`n" + 'exit /b %ERRORLEVEL%'
+
+    $setup = @'
+# Generated startup code. The user payload starts at HYBRID-CODE.
+# These two global variables are available to the payload:
+# $HybridBatchPath      - full path of the BAT/CMD file
+# $HybridBatchDirectory - directory of the BAT/CMD file
+'@
+
+    if ($RunAsAdmin) {
+        $adminSetup = @'
+
+# Relaunch the same PowerShell host elevated if necessary.
+$hbIdentity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$hbPrincipal = [Security.Principal.WindowsPrincipal]::new($hbIdentity)
+if (-not $hbPrincipal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    $hbSource = $global:HybridBatchPath
+    # Elevated sessions may not see the original user's mapped drives.
+    if ($hbSource -match '^[A-Za-z]:\\') {
+        $hbDrive = Get-PSDrive -Name $hbSource.Substring(0,1) -PSProvider FileSystem -ErrorAction SilentlyContinue
+        if ($hbDrive -and $hbDrive.DisplayRoot -like '\\*') {
+            $hbSource = $hbDrive.DisplayRoot.TrimEnd('\') + $hbSource.Substring(2)
+        }
+    }
+    # Encode only the small elevated launcher, not the embedded user code.
+    # Passing the path explicitly avoids relying on inherited UAC environment.
+    $hbElevated = '$env:DLP_HYBRID_SELF=''' + $hbSource.Replace("'", "''") + "'; " + __LOADER__
+    $hbEncoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($hbElevated))
+    $hbExe = (Get-Process -Id $PID -ErrorAction Stop).Path
+    $hbArguments = '__OPTIONS__ -EncodedCommand ' + $hbEncoded
+    $hbProcess = Start-Process -FilePath $hbExe -Verb RunAs -ArgumentList $hbArguments -WorkingDirectory $env:SystemRoot __WAIT__ -ErrorAction Stop
+    $hbRelaunched = $true
+    $hbRelaunchExitCode = __EXITCODE__
+}
+if (-not $hbRelaunched) {
+'@
+        $adminSetup = $adminSetup.Replace('__LOADER__', ("'" + $loader.Replace("'", "''") + "'"))
+        $adminSetup = $adminSetup.Replace('__OPTIONS__', $options)
+        $adminSetup = $adminSetup.Replace('__WAIT__', $(if ($NoExit) { '' } else { '-Wait -PassThru' }))
+        $adminSetup = $adminSetup.Replace('__EXITCODE__', $(if ($NoExit) { '0' } else { '$hbProcess.ExitCode' }))
+        $setup += "`r`n" + $adminSetup
+    }
+
+    if ($MapUNCPath) {
+        $setup += "`r`n" + @'
+
+# Reuse existing Windows network mappings, including parent directories.
+$hbTarget = $global:HybridBatchDirectory.TrimEnd('\')
+if ($hbTarget -match '^\\\\[^\\]+\\[^\\]+') {
+    $hbMappings = @{}
+    $hbUsed = @{}
+    foreach ($hbDrive in Get-PSDrive) {
+        if ($hbDrive.Name -match '^[A-Za-z]$') {
+            $hbLetter = $hbDrive.Name.ToUpperInvariant()
+            $hbUsed[$hbLetter] = $true
+            if ($hbDrive.Provider.Name -eq 'FileSystem' -and $hbDrive.DisplayRoot -like '\\*') {
+                $hbMappings[$hbLetter] = $hbDrive.DisplayRoot.TrimEnd('\')
+            }
+        }
+    }
+    foreach ($hbDrive in [IO.DriveInfo]::GetDrives()) {
+        $hbUsed[$hbDrive.Name.Substring(0,1).ToUpperInvariant()] = $true
+    }
+    # WScript enumerates Windows network drives without parsing localized output.
+    try {
+        $hbNetwork = New-Object -ComObject WScript.Network -ErrorAction Stop
+        $hbPairs = $hbNetwork.EnumNetworkDrives()
+        for ($hbIndex = 0; $hbIndex -lt $hbPairs.Count; $hbIndex += 2) {
+            $hbLocal = [string]$hbPairs.Item($hbIndex)
+            $hbRemote = [string]$hbPairs.Item($hbIndex + 1)
+            if ($hbLocal -match '^[A-Za-z]:$' -and $hbRemote -like '\\*') {
+                $hbLetter = $hbLocal.Substring(0,1).ToUpperInvariant()
+                $hbUsed[$hbLetter] = $true
+                $hbMappings[$hbLetter] = $hbRemote.TrimEnd('\')
+            }
+        }
+    } catch { Write-Verbose 'WScript network-drive enumeration unavailable.' }
+    # SMB mappings may also include disconnected connections.
+    if (Get-Command Get-SmbMapping -ErrorAction SilentlyContinue) {
+        try {
+            foreach ($hbMap in Get-SmbMapping -ErrorAction Stop) {
+                if ($hbMap.LocalPath -match '^[A-Za-z]:$' -and $hbMap.RemotePath -like '\\*') {
+                    $hbLetter = $hbMap.LocalPath.Substring(0,1).ToUpperInvariant()
+                    $hbUsed[$hbLetter] = $true
+                    $hbMappings[$hbLetter] = $hbMap.RemotePath.TrimEnd('\')
+                }
+            }
+        } catch { Write-Verbose 'SMB mapping enumeration unavailable.' }
+    }
+    # Do not take letters reserved by remembered network connections.
+    foreach ($hbKey in Get-ChildItem -LiteralPath 'HKCU:\Network' -ErrorAction SilentlyContinue) {
+        if ($hbKey.PSChildName -match '^[A-Za-z]$') {
+            $hbLetter = $hbKey.PSChildName.ToUpperInvariant()
+            $hbUsed[$hbLetter] = $true
+        }
+    }
+    $hbMatches = @(
+        $hbMappings.GetEnumerator() | Where-Object {
+            $hbTarget.Equals($_.Value, [StringComparison]::OrdinalIgnoreCase) -or
+            $hbTarget.StartsWith($_.Value + '\', [StringComparison]::OrdinalIgnoreCase)
+        } | Sort-Object -Property @{Expression = {$_.Value.Length}; Descending = $true}, Key
+    )
+    $hbMapped = $false
+    foreach ($hbMatch in $hbMatches) {
+        $hbLocal = $hbMatch.Key + ':\' + $hbTarget.Substring($hbMatch.Value.Length).TrimStart('\')
+        try {
+            Set-Location -LiteralPath $hbLocal -ErrorAction Stop
+            $hbMapped = $true
+            break
+        } catch { Write-Verbose "Cannot access existing mapping $hbLocal" }
+    }
+    if (-not $hbMapped -and $hbMatches.Count -gt 0) {
+        throw "Existing network mapping for $hbTarget is not accessible. No duplicate mapping created."
+    }
+    if (-not $hbMapped) {
+        $hbLetter = $null
+        foreach ($hbNumber in (90..68)) {
+            $hbCandidate = [string][char]$hbNumber
+            if (-not $hbUsed.ContainsKey($hbCandidate)) {
+                $hbLetter = $hbCandidate
+                break
+            }
+        }
+        if (-not $hbLetter) { throw 'No free drive letter from Z: to D:.' }
+        $hbLocal = $hbLetter + ':'
+        $hbNet = Join-Path $env:SystemRoot 'System32\net.exe'
+        & $hbNet use $hbLocal $hbTarget '/persistent:no' | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "Mapping $hbTarget to $hbLocal failed (net use: $LASTEXITCODE)." }
+        Set-Location -LiteralPath ($hbLocal + '\') -ErrorAction Stop
+    }
+} else {
+    Set-Location -LiteralPath $global:HybridBatchDirectory -ErrorAction Stop
+}
+'@
+    } elseif ($SetWorkingDirectory -or $ShortPrompt) {
+        $setup += "`r`n" + 'Set-Location -LiteralPath $global:HybridBatchDirectory -ErrorAction Stop'
+    }
+
+    if ($ShortPrompt) {
+        $setup += "`r`n" + @'
+
+# Display a shortened start path without changing the actual location.
+$global:HybridBatchStartPath = (Get-Location).Path.TrimEnd('\')
+$global:HybridBatchStartLeaf = [IO.Path]::GetFileName($global:HybridBatchDirectory.TrimEnd('\'))
+if ($global:HybridBatchDirectory -match '^[A-Za-z]:\\?$') {
+    $global:HybridBatchStartLeaf = ''
+}
+function global:prompt {
+    $hbLocation = Get-Location
+    $hbCurrent = $hbLocation.Path.TrimEnd('\')
+    $hbStart = $global:HybridBatchStartPath
+    $hbLeaf = $global:HybridBatchStartLeaf
+    $hbSuffix = '>' * ($nestedPromptLevel + 1)
+    if ($hbLocation.Provider.Name -eq 'FileSystem' -and $hbLeaf -and
+        $hbCurrent -match '^[A-Za-z]:' -and
+        ($hbCurrent.Equals($hbStart, [StringComparison]::OrdinalIgnoreCase) -or
+         $hbCurrent.StartsWith($hbStart + '\', [StringComparison]::OrdinalIgnoreCase))) {
+        return ('PS {0}\{1}{2}{3} ' -f $hbCurrent.Substring(0,2), $hbLeaf,
+            $hbCurrent.Substring($hbStart.Length), $hbSuffix)
+    }
+    return ('PS {0}{1} ' -f $hbLocation.Path, $hbSuffix)
+}
+'@
+    }
+
+    if ($RunAsAdmin) { $setup += "`r`n}" }
+
+    # Validate setup and user code separately; param/using remain legal at
+    # the beginning of the embedded payload. This checks syntax, not behavior.
+    $null = [scriptblock]::Create($setup)
+    $payload = $ScriptBlock.ToString()
+    $null = [scriptblock]::Create($payload)
+    $text = @($header, '#--HYBRID-SETUP--#', $setup, '#--HYBRID-CODE--#', $payload) -join "`r`n"
+    $text = ($text -replace '\r?\n', "`r`n").TrimEnd([char[]]"`r`n") + "`r`n"
+
+    if ($PSCmdlet.ShouldProcess($outPath, 'Create PowerShell hybrid batch')) {
+        # CMD needs an ASCII-compatible header without a UTF-8 BOM.
+        # PowerShell explicitly decodes the remainder as UTF-8.
+        $encoding = [Text.UTF8Encoding]::new($false)
+        $mode = if ($Force) { [IO.FileMode]::Create } else { [IO.FileMode]::CreateNew }
+        $stream = [IO.File]::Open($outPath, $mode, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        try {
+            $bytes = $encoding.GetBytes($text)
+            $stream.Write($bytes, 0, $bytes.Length)
+        } finally { $stream.Dispose() }
+        Get-Item -LiteralPath $outPath
+    }
+}
+
+
 Function Invoke-GithubRawDownload {
     [CmdletBinding()]
     Param(
