@@ -1,4 +1,8 @@
-# Alle möglichen Platzhalter
+# Platzhalter für Nachweise und Konformitätserklärungen
+
+Diese Dokumentation beschreibt die Platzhalter für Nachweise, Konformitätserklärungen, Materialnachweise und den Prothetikpaß.
+
+Die Platzhalter für allgemeine Formulare, Auftragspositionen, Werbetextzeilen, Rechnungen und Monatsaufstellungen sind in [Platzhalter-Formulare.md](Platzhalter-Formulare.md) beschrieben.
 
 ## Nachweis / Konformitätserklärung / Materialnachweis / Prothetikpaß
 
