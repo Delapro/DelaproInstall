@@ -1076,6 +1076,32 @@ New-PowershellScriptShortcut -Path C:\temp\test.ps1 -LinkFilename TestOhneAdmin 
 
 ```
 
+## beliebiges Powershellscript inline aus BAT-Datei ausführen
+
+Das betreffende Powershellscript muss innerhalb von ScriptBlock stehen. Es sind keine besonderen Maskierung oder Escape-Sequenz für " ' oder $ notwendig. Externe Variablen werden natürlich nicht übernommen. Die beiden Zeilen <Code>#--HYBRID-SETUP--#</Code> sowie <Code>#--HYBRID-CODE--#</Code> dürfen nicht im Script auftauchen. Anstelle von $PSScriptRoot und $PSCommandPath stehen die Variablen $HybridBatchDirectory und $HybridBatchPath zur Verfügung.
+
+```Powershell
+New-PowerShellHybridBatch -Path '.\!PowerShell-hier.bat' `
+    -PreferPowerShell7 `
+    -NoExit `
+    -NoProfile `
+    -MapUNCPath `
+    -ShortPrompt `
+    -Force `
+    -ScriptBlock {}
+```
+
+Z.B. so:
+```Powershell
+New-PowerShellHybridBatch -Path '.\!Dienste.bat' `
+    -RunAsAdmin `
+    -PreferPowerShell7 `
+    -NoExit `
+    -ScriptBlock {
+        Get-Service | Out-GridView
+    }
+```
+
 ## Windows Passwortabfrage abschalten
 
 > Bei Windows 10/11 ist es nicht immer direkt möglich die Passwortabfrage zu deaktivieren. Es kann jedoch über eine Änderung des Registrierungseintrags HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\WindowsNT\CurrentVersion\PasswordLess\Device den Eintrag DevicePasswordLessBuildVersion von 2 auf 0 geändert werden. Siehe auch https://www.borncity.com/blog/2019/11/29/windows-10-2004-und-die-angeblich-verlorene-autoanmeldung/ und https://www.ionos.de/digitalguide/server/konfiguration/windows-11-ohne-passwort. Das Grundproblem ist eigentlich das bei vielen neuen Rechnern aktivierte Windows Hello.
