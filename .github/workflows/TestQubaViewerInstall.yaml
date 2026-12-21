@@ -3,6 +3,7 @@ name: Test Quba-Viewer Install
 on:
   workflow_dispatch:
 
+
 permissions:
   contents: read
 
@@ -21,8 +22,13 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Test silent installation
-        shell: ${{ matrix.shell }}
+        shell: pwsh
+        env:
+          TEST_SHELL: ${{ matrix.shell }}
         run: |
+          $ErrorActionPreference = 'Stop'
+          $testScript = Join-Path $env:RUNNER_TEMP 'TestQubaViewerInstall.ps1'
+          @'
           $ErrorActionPreference = 'Stop'
           $tempDirectory = Join-Path $env:RUNNER_TEMP 'QubaTest'
           New-Item -Path $tempDirectory -ItemType Directory -Force | Out-Null
@@ -104,6 +110,12 @@ jobs:
               throw 'MSI log does not confirm UILevel 2 (silent installation).'
           }
           Write-Host "Quba $expectedVersion installed system-wide in silent mode."
+          '@ | Set-Content -LiteralPath $testScript -Encoding utf8
+
+          & "$($env:TEST_SHELL).exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $testScript
+          if ($LASTEXITCODE -ne 0) {
+              throw "Quba installation test failed in $env:TEST_SHELL (exit code $LASTEXITCODE)."
+          }
 
       - name: Upload MSI installation log
         if: always()
