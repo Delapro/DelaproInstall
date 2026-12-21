@@ -20,7 +20,7 @@ Unterpositionen werden wie normale Leistungs- und Materialpositionen eingegeben.
 
 ## Voraussetzungen schaffen
 
-Damit Gruppenpositionen verwendet werden können, sind zunächst Einstellungen im Konfigurationsprogramm und in der Leistungsverwaltung erforderlich.
+Damit Gruppenpositionen verwendet werden können, sind zunächst Einstellungen im Konfigurationsprogramm und in der Leistungsverwaltung erforderlich. Zudem benötigen Sie evtl. angepasste Formulare die die Ausgabe der Gruppen unterstützen.
 
 **1. Gruppendruck aktivieren**
 
@@ -81,6 +81,84 @@ Das Konfigurationsprogramm verlassen und vor dem erneuten Start des Abrechnungsp
 | Text | Gruppenende |
 
 > **Wichtig:** Die Position `0001GRUP` ist für das Gruppenende reserviert. Alle anderen Gruppennummern sind frei verfügbar.
+
+**6. Formulare anpassen**
+
+Damit Gruppenpositionen beim Belegdruck berücksichtigt werden, muss der Formularbaustein FORMPOSI.TXT den Gruppenstatus auswerten. Vor der Änderung ist eine Sicherung des vorhandenen (gegebenenfalls individuell angepassten) Formularbausteins anzulegen.
+
+Die Berechnung der Masterpositionssummen erfolgt vor dem Druck durch APD_MPInit() in APD_UTIL.PRG. Nach dem Druck setzt APD_MPDeInit() die vorübergehend eingetragenen Gesamtpreise der GRUP-Positionen wieder auf null. Die Druckoption wird über AVW_Gruppe übergeben. Für jede Position muss vor der Ausgabe APD_MPGetStatus (AVW_Gruppe) aufgerufen werden. APD_MPDrucken () liefert den ermittelten Status.
+
+| Status | Positionsnummer/Text | Menge/Preise | Summierung |
+|---|---|---|---|
+| 0 | Nein | Nein | Nein |
+| 1 | Ja | Nein | Nein |
+| 2 | Ja | Ja | Ja |
+| 3 | Nein | Nein | Nein |
+
+Die Zeilenzählung (ABSVZeile) darf nur bei tatsächlich ausgegebenen Positionen erhöht werden. AAT_Addiere() darf bei aktivem Gruppendruck nur für Masterpositionen und nicht gruppierte Einzelpositionen ausgeführt werden. Die Unterpositionen sind bereits in der Masterpositionssumme enthalten. Bei „Gruppen ignorieren“ werden ausschließlich die normalen Positionen ausgegeben und summiert.
+Änderungen an FORMPOSI.TXT (DIFF)
+Die folgende Gegenüberstellung zeigt die tatsächlichen Textänderungen zwischen dem Standardformular und der Variante mit Gruppendruck. Zeilen mit - werden entfernt, Zeilen mit + hinzugefügt. Die DIFF-Kennzeichen gehören nicht in die Formulardatei. Der führende Punkt der Formularanweisungen muss erhalten bleiben. Neben FORMPOSI.TXT (Rechnung und Gutschriften) sollte noch FORMPOS2.TXT für KVs angepasst werden.
+
+```Diff
+--- FORMPOSI.TXT (Standard)
++++ FORMPOSI.TXT (Gruppendruck)
+@@ -1,25 +1,34 @@
+ .*Positionen für Rechnungen, Reklamationen, Kulanzen, Stornos,  usw.
+-.  IF AuftrPos->ArtArt # "O"
+-.    @ 1 SAY APD_SplitBel (AuftrPos->BelBebNr, AuftrPos->ArtArt) LINKSBÜNDIG
+-.    IF AuftrPos->Menge # 0
+-.      IF INT (AuftrPos->Menge) == AuftrPos->Menge .AND. .NOT. AuftrPos->ArtArt == "E"
+-.        @ 11 SAY STR (AuftrPos->Menge, 3) LINKSBÜNDIG
+-.      ELSE
+-.        @ 11 SAY DMNum (Auftrpos->Menge, 6) LINKSBÜNDIG
++.  APD_MPGetStatus (AVW_Gruppe)
++.  IF AuftrPos->ArtArt # "O" .AND. APD_MPDrucken () >= 1
++.    IF APD_MPDrucken () # 3
++.      @ 1 SAY APD_SplitBel (AuftrPos->BelBebNr, AuftrPos->ArtArt) LINKSBÜNDIG
++.      IF APD_MPDrucken () # 1
++.        IF AuftrPos->Menge # 0
++.          IF INT (AuftrPos->Menge) == AuftrPos->Menge .AND. .NOT. AuftrPos->ArtArt == "E"
++.            @ 11 SAY STR (AuftrPos->Menge, 3) LINKSBÜNDIG
++.          ELSE
++.            @ 11 SAY DMNum (Auftrpos->Menge, 6) LINKSBÜNDIG
++.          ENDIF
++.        ENDIF
+ .      ENDIF
++.      @ 18 SAY RTRIM (AVD_Text ()) LINKSBÜNDIG
++.      IF APD_MPDrucken () # 1
++.        IF AuftrPos->EPreis # 0
++.          @ 59 SAY DMNum (AVD_EPreis (), 9) LINKSBÜNDIG
++.        ENDIF
++.        IF AuftrPos->GPreis # 0
++.          IF AuftrPos->ArtArt == "L"
++.            @ 78 SAY DMNum (AVD_GPreis (), 9) LINKSBÜNDIG
++.          ELSE
++.            @ 68 SAY DMNum (AVD_GPreis (), 9) LINKSBÜNDIG
++.          ENDIF
++.        ENDIF
++.      ENDIF
++
++.      ABSVZeile := ABSVZeile +1
+ .    ENDIF
+-.    @ 18 SAY RTRIM (AVD_Text ()) LINKSBÜNDIG
+-.    IF AuftrPos->EPreis # 0
+-.      @ 58 SAY DMNum (AuftrPos->EPreis, 9) LINKSBÜNDIG
++.    IF APD_MPDrucken () # 1 .AND. APD_MPDrucken () # 3
++.      AAT_Addiere (AuftrPos->GPreis, AuftrPos->MwSt, AuftrPos->ArtArt)
+ .    ENDIF
+-.    IF AuftrPos->GPreis # 0
+-.      IF AuftrPos->ArtArt == "L"
+-.        @ 78 SAY DMNum (AuftrPos->GPreis, 9) LINKSBÜNDIG
+-.      ELSE
+-.        @ 68 SAY DMNum (AuftrPos->GPreis, 9) LINKSBÜNDIG
+-.      ENDIF
+-.    ENDIF
+-
+-.    ABSVZeile := ABSVZeile +1
+-.    AAT_Addiere (AuftrPos->GPreis, AuftrPos->MwSt, AuftrPos->ArtArt)
+ .  ENDIF
+```
+Die ebenfalls enthaltene Umstellung auf AVD_EPreis () und AVD_GPreis () dient der
 
 ## Masterpositionen anlegen
 
