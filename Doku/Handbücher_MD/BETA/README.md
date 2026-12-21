@@ -1,5 +1,5 @@
 <p align="right">
-  <img src="../_assets/easy-logo.svg" width="300" alt="easy innovative software"><br>
+  <img src="../BETA/_assets/easy-logo.svg" width="300" alt="easy innovative software"><br>
   <br>Inh. Michael Haasl e.K.<br>
   Stripsigweg 3<br>
   73529 Schwäbisch Gmünd<br>
