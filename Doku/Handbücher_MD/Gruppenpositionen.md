@@ -20,7 +20,9 @@ Unterpositionen werden wie normale Leistungs- und Materialpositionen eingegeben.
 
 ## Voraussetzungen schaffen
 
-Damit Gruppenpositionen verwendet werden können, sind zunächst Einstellungen im Konfigurationsprogramm und in der Leistungsverwaltung erforderlich. Zudem benötigen Sie evtl. angepasste Formulare die die Ausgabe der Gruppen unterstützen.
+> **Wichtig:** Vor der Aktivierung des Gruppendrucks muss sichergestellt sein, dass die verwendeten Druckformulare die Gruppenpositionssteuerung unterstützen. Andernfalls können die Beträge der Unterpositionen doppelt in die Belegsumme eingehen. Die erforderlichen Formularanpassungen sind unter Punkt 6 beschrieben.
+
+Damit Gruppenpositionen verwendet werden können, sind zunächst Einstellungen im Konfigurationsprogramm und in der Leistungsverwaltung erforderlich.
 
 **1. Gruppendruck aktivieren**
 
@@ -158,7 +160,6 @@ Die folgende Gegenüberstellung zeigt die tatsächlichen Textänderungen zwische
 -.    AAT_Addiere (AuftrPos->GPreis, AuftrPos->MwSt, AuftrPos->ArtArt)
  .  ENDIF
 ```
-Die ebenfalls enthaltene Umstellung auf AVD_EPreis () und AVD_GPreis () dient der
 
 ## Masterpositionen anlegen
 
@@ -228,4 +229,3 @@ Die Unterpositionen werden unabhängig von der gewählten Druckeinstellung verbu
 
 ---
 
-*Grundlage: ursprüngliches DELAPRO-Handbuch „Gruppenzusammenfassungen von Positionen“ (`Gruppenpositionen.pdf`, Seiten 1–2). Die Inhalte wurden sprachlich und strukturell überarbeitet. Die beschriebenen Menüwege, Funktionstasten und Datenbankeinstellungen stammen aus dem historischen Handbuch und wurden nicht an einer aktuellen DELAPRO-Version geprüft.*
