@@ -19,7 +19,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Test silent installation
         shell: pwsh
@@ -119,7 +119,7 @@ jobs:
 
       - name: Upload MSI installation log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: QubaInstallLog-${{ matrix.shell }}
           path: ${{ runner.temp }}/QubaTest/QubaInstall.log
