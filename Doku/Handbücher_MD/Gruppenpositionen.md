@@ -29,11 +29,11 @@ Damit Gruppenpositionen verwendet werden können, sind zunächst Einstellungen i
 3. Den Schalter **Gruppendruck** auf `Master ohne Unterp.` oder `Master mit Unterp.` einstellen.
 4. Die Einstellung mit **F10** speichern.
 
-**2. Abrechnungsart anlegen (`ABRECHART.DBF`)**
+**2. Abrechnungsart anlegen (`ABRECHAR.DBF`)**
 
 1. Im Konfigurationsprogramm mit **F6** den Menüpunkt **Dateien** aufrufen.
 2. In der Liste ganz nach unten gehen, bis der zunächst nicht sichtbare Menüpunkt **Datei nach Eingabe** erscheint.
-3. Den Menüpunkt bestätigen und `ABRECHART.DBF` eingeben.
+3. Den Menüpunkt bestätigen und `ABRECHAR.DBF` eingeben.
 4. In der angezeigten Tabelle mit **F2** einen neuen Eintrag anlegen.
 5. Die folgenden Werte eintragen:
 
