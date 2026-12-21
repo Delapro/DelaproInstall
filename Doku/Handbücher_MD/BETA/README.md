@@ -1,7 +1,6 @@
 <p align="right">
   <img src="../_assets/easy-logo.svg" width="300" alt="easy innovative software"><br>
-  <strong>easy innovative software</strong><br>
-  Inh. Michael Haasl e.K.<br>
+  <br>Inh. Michael Haasl e.K.<br>
   Stripsigweg 3<br>
   73529 Schwäbisch Gmünd<br>
   HRA 701132 · Amtsgericht Ulm<br>
