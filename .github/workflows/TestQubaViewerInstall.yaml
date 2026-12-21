@@ -1,0 +1,115 @@
+name: Test Quba-Viewer Install
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-quba-install:
+    name: Quba-Viewer (${{ matrix.shell }})
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Test silent installation
+        shell: ${{ matrix.shell }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tempDirectory = Join-Path $env:RUNNER_TEMP 'QubaTest'
+          New-Item -Path $tempDirectory -ItemType Directory -Force | Out-Null
+
+          # Nur die benoetigten Funktionen laden, nicht das gesamte Skript ausfuehren.
+          $source = Get-Content -LiteralPath '.\DLPInstall.PS1' -Raw -Encoding UTF8
+          $tokens = $null
+          $parseErrors = $null
+          $ast = [System.Management.Automation.Language.Parser]::ParseInput(
+              $source, [ref]$tokens, [ref]$parseErrors
+          )
+          if ($parseErrors.Count -gt 0) {
+              throw ($parseErrors | Out-String)
+          }
+
+          foreach ($functionName in @('Test-Admin', 'Install-QubaViewer')) {
+              $definitions = @($ast.FindAll({
+                  param($node)
+                  $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                  $node.Name -eq $functionName
+              }, $false))
+              if ($definitions.Count -ne 1) {
+                  throw "Expected exactly one definition of $functionName."
+              }
+              . ([scriptblock]::Create($definitions[0].Extent.Text))
+          }
+
+          if (-not (Test-Admin)) {
+              throw 'Administrator rights are required.'
+          }
+
+          $installPath = Join-Path $env:ProgramFiles 'Quba'
+          if (Test-Path -LiteralPath $installPath) {
+              throw 'Quba is already present; a clean-install test is required.'
+          }
+
+          Install-QubaViewer -TempDirectory $tempDirectory -Verbose -ErrorAction Stop
+
+          # Die heruntergeladene Version mit dem systemweiten Registry-Eintrag vergleichen.
+          $msi = @(Get-ChildItem -LiteralPath $tempDirectory -File -Filter 'Quba-*-windows-x64.msi')
+          if ($msi.Count -ne 1 -or $msi[0].Name -notmatch '^Quba-([\d.]+)-windows-x64\.msi$') {
+              throw 'Expected exactly one downloaded Quba MSI.'
+          }
+          $expectedVersion = [version]$Matches[1]
+          $registryPaths = @(
+              'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+              'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+          )
+          $installed = @(Get-ItemProperty -Path $registryPaths -ErrorAction SilentlyContinue |
+              Where-Object {
+                  $v = $null
+                  $_.DisplayName -match '\bQuba\b' -and
+                  [version]::TryParse([string]$_.DisplayVersion, [ref]$v) -and
+                  $v.Major -eq $expectedVersion.Major -and
+                  $v.Minor -eq $expectedVersion.Minor -and
+                  $v.Build -eq $expectedVersion.Build
+              })
+          if ($installed.Count -eq 0) {
+              throw "Quba $expectedVersion not found in the system-wide uninstall registry."
+          }
+          $installed | Select-Object DisplayName, DisplayVersion, InstallLocation | Format-Table
+
+          # Programmdatei im dokumentierten systemweiten Installationsordner pruefen.
+          if (-not (Test-Path -LiteralPath $installPath -PathType Container)) {
+              throw "Installation directory not found: $installPath"
+          }
+          $launcher = @(Get-ChildItem -LiteralPath $installPath -File -Filter '*Quba*.exe')
+          if ($launcher.Count -eq 0) {
+              throw "Quba launcher not found in $installPath"
+          }
+          $launcher | Select-Object FullName, Length | Format-Table
+
+          # Windows Installer UILevel 2 entspricht /qn (keine Oberflaeche).
+          $logPath = Join-Path $tempDirectory 'QubaInstall.log'
+          if (-not (Test-Path -LiteralPath $logPath -PathType Leaf)) {
+              throw 'MSI installation log not found.'
+          }
+          if (-not (Select-String -LiteralPath $logPath -Pattern 'Property\([CS]\):\s*UILevel\s*=\s*2\s*$' -Quiet)) {
+              throw 'MSI log does not confirm UILevel 2 (silent installation).'
+          }
+          Write-Host "Quba $expectedVersion installed system-wide in silent mode."
+
+      - name: Upload MSI installation log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: QubaInstallLog-${{ matrix.shell }}
+          path: ${{ runner.temp }}/QubaTest/QubaInstall.log
+          if-no-files-found: warn
+          retention-days: 14
