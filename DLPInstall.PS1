@@ -4245,6 +4245,120 @@ function Install-DebWin {
 	}
 }
 
+# Installiert die aktuelle Version von Quba-Viewer
+Function Install-QubaViewer {
+    [CmdletBinding()]
+    Param(
+        [String]$TempDirectory = "$Env:TEMP\",
+        [Switch]$Force
+    )
+
+    If (-Not (Test-Admin)) {
+        throw "Adminrechte werden benötigt!"
+    }
+
+    If (-Not [Environment]::Is64BitOperatingSystem) {
+        throw "Quba-Viewer benötigt ein 64-Bit-Windows!"
+    }
+
+    $release = Invoke-RestMethod `
+        -Uri 'https://api.github.com/repos/ZUGFeRD/quba-viewer/releases/latest' `
+        -Headers @{ 'User-Agent' = 'DelaproInstall' } `
+        -ErrorAction Stop
+
+    $version = [Version]($release.tag_name.TrimStart('v'))
+
+    $asset = $release.assets | Where-Object {
+        $_.name -match '^Quba-[\d.]+-windows-x64\.msi$'
+    } | Select-Object -First 1
+
+    If (-Not $asset) {
+        throw "Kein passender Quba-MSI-Installer gefunden!"
+    }
+
+    Write-Verbose "Aktuelle Quba-Version: $version"
+
+    # Systemweit installierte Version ermitteln
+    $installed = Get-ItemProperty `
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' `
+        -ErrorAction SilentlyContinue |
+        Where-Object {
+            $_.DisplayName -match '^Quba($|[ -])'
+        }
+
+    If (-Not $Force) {
+        ForEach ($app in $installed) {
+            $installedVersion = $null
+
+            If ([Version]::TryParse(
+                $app.DisplayVersion,
+                [ref]$installedVersion
+            )) {
+                If ($installedVersion -ge $version) {
+                    Write-Verbose "Quba ist bereits aktuell: $installedVersion"
+                    Return
+                }
+            }
+        }
+    }
+
+    If (-Not (Test-Path $TempDirectory)) {
+        New-Item -Path $TempDirectory `
+            -ItemType Directory -Force | Out-Null
+    }
+
+    $tempFile = Join-Path $TempDirectory $asset.name
+    $logFile = Join-Path $TempDirectory 'QubaInstall.log'
+
+    Write-Verbose "Lade $($asset.browser_download_url)"
+
+    $pp = $ProgressPreference
+    Try {
+        $ProgressPreference = 'SilentlyContinue'
+
+        Invoke-WebRequest -UseBasicParsing `
+            -Uri $asset.browser_download_url `
+            -OutFile $tempFile `
+            -ErrorAction Stop
+    }
+    Finally {
+        $ProgressPreference = $pp
+    }
+
+    # SHA256-Prüfung, sofern GitHub einen Hash liefert
+    If ($asset.digest -match '^sha256:(.+)$') {
+        $expectedHash = $Matches[1]
+        $actualHash = (Get-FileHash $tempFile `
+            -Algorithm SHA256).Hash
+
+        If ($actualHash -ne $expectedHash) {
+            throw "SHA256-Prüfung fehlgeschlagen!"
+        }
+    }
+
+    Write-Verbose "Installiere Quba-Viewer $version"
+
+    $process = Start-Process `
+        -FilePath 'msiexec.exe' `
+        -ArgumentList "/i `"$tempFile`" /qn /norestart /L*v `"$logFile`"" `
+        -Wait -PassThru
+
+    Switch ($process.ExitCode) {
+        0 {
+            Write-Verbose "Quba erfolgreich installiert."
+        }
+        3010 {
+            Write-Warning "Quba installiert. Neustart erforderlich."
+        }
+        1641 {
+            Write-Warning "Quba installiert. Neustart eingeleitet."
+        }
+        Default {
+            throw "Quba-Installation fehlgeschlagen: $($process.ExitCode). Log: $logFile"
+        }
+    }
+}
+
 # Installation von Thunderbird
 Function Install-Thunderbird {
 	[CmdletBinding()]
