@@ -216,7 +216,7 @@ Mit der Einstellung **Gruppendruck** legen Sie fest, wie die Gruppen auf dem Bel
 | Einstellung | Masterposition | Unterpositionen |
 | --- | --- | --- |
 | `Master ohne Unterp.` | Ausgabe mit der Summe der Unterpositionen | Keine Ausgabe |
-| `Master mit Unterp.` | Ausgabe mit der Summe der Unterpositionen | Ausgabe der Positionen mit Mengen, jedoch ohne Einzelpreise und Positionswerte |
+| `Master mit Unterp.` | Ausgabe mit der Summe der Unterpositionen | Ausgabe der Positionsnummern und Bezeichnungen, jedoch ohne Mengen, Einzelpreise und Positionswerte |
 
 Die Unterpositionen werden unabhängig von der gewählten Druckeinstellung verbucht. Dadurch bleibt die detaillierte Statistik erhalten, auch wenn auf der Rechnung nur die Masterpositionen erscheinen.
 
