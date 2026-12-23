@@ -969,6 +969,7 @@ If (Test-Path $pdf) {
       Start-Process $bmp -Verb Edit
 	} else {
 		Write-Host -Foregroundcolor Green "MSPaint fehlt! Falls nötig mittels 'Add-WindowsCapability -Online -Name Microsoft.Paint~~~~0.0.1.0' nachinstallieren."
+		Write-Host -ForegroundColor Green 'Danach Start-Process mspaint.exe -ArgumentList "`"$bmp`"" aufrufen'
 	}
 }
 
