@@ -90,6 +90,17 @@ Invoke-CleanupDelapro $DlpPath -Verbose
 
 ## Druckertreiber einrichten
 
+### Delapro-Druckertreiber ausgeben
+
+Wichtige Einstellungen oder alle Einstellungen der Delaprodruckertreiber ausgeben.
+
+```Powershell
+Get-DelaproPrinter . | Ft
+Get-DelaproPrinter $DlpPath | Ft
+# alle Druckertreiberinfos
+Get-DelaproPrinter . | Ft *
+```
+
 ### DelaproPDF für Ansicht einrichten
 
 ```Powershell
