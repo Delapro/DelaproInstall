@@ -6774,8 +6774,12 @@ Function Import-MEM {
 Function Get-DelaproPrinter {
     [CmdletBinding()]
     Param(
-        [String]$Path = (Join-Path $DlpPath 'PRINTER*.PRN')
+        [String]$Path = (Join-Path 'C:\Delapro' 'PRINTER*.PRN')
     )
+
+	If (Test-Path -LiteralPath $Path -PathType Container) {
+	    $Path = Join-Path $Path 'PRINTER*.PRN'
+	}
 
     # Define default display properties
     Update-TypeData -TypeName 'Delapro.Printer' `
