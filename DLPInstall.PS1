@@ -6774,7 +6774,7 @@ Function Import-MEM {
 Function Get-DelaproPrinter {
     [CmdletBinding()]
     Param(
-        [String]$Path = "C:\Delapro"
+        [String]$Path = (Join-Path $DlpPath 'PRINTER*.PRN')
     )
 
     # Define default display properties
@@ -6784,7 +6784,7 @@ Function Get-DelaproPrinter {
         -Force
 
 
-    Get-ChildItem -LiteralPath $Path -Filter 'PRINTER*.PRN' -File |
+    Get-ChildItem -Path $Path -Filter '*.PRN' -File |
         ForEach-Object {
 
             $Printer = Import-MEM -Path $_.FullName
