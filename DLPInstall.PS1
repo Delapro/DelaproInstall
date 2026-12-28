@@ -6668,6 +6668,153 @@ Function Reset-WSD {
 	# gegebenfalls noch einen Spoolerneustart durchführen
 }
 
+
+Function Import-MEM {
+    [CmdletBinding()]
+    Param(
+        [Parameter(Mandatory, Position=0)]
+        [String]$Path,
+
+        [Int]$CodePage = 850
+    )
+
+    If ($PSVersionTable.PSEdition -eq 'Core') {
+        Add-Type -AssemblyName System.Text.Encoding.CodePages
+        [Text.Encoding]::RegisterProvider(
+            [Text.CodePagesEncodingProvider]::Instance
+        )
+    }
+
+    $Encoding = [Text.Encoding]::GetEncoding($CodePage)
+    $Bytes = [IO.File]::ReadAllBytes(
+        (Resolve-Path -LiteralPath $Path -ErrorAction Stop).ProviderPath
+    )
+
+    $Result = [Ordered]@{}
+    $Position = 0
+
+    While ($Position -lt $Bytes.Length) {
+
+        # EOF
+        If ($Bytes[$Position] -eq 0x1A) {
+            If ($Position -ne ($Bytes.Length - 1)) {
+                throw "Unexpected data after MEM EOF."
+            }
+            Break
+        }
+
+        If (($Position + 32) -gt $Bytes.Length) {
+            throw "Incomplete MEM header at $Position."
+        }
+
+        $Name = [Text.Encoding]::ASCII.GetString(
+            $Bytes, $Position, 11
+        ).Split([Char]0)[0]
+
+        $Type = [Char]([Int]$Bytes[$Position + 11] - 128)
+        $Width = [Int]$Bytes[$Position + 16]
+        $Decimals = [Int]$Bytes[$Position + 17]
+
+        $Position += 32
+
+        Switch ($Type) {
+            'C' { $Length = $Width + 256 * $Decimals }
+            'N' { $Length = 8 }
+            'D' { $Length = 8 }
+            'L' { $Length = 1 }
+            Default {
+                throw "Unsupported MEM type '$Type' in '$Name'."
+            }
+        }
+
+        If ($Length -lt 1 -or
+            ($Position + $Length) -gt $Bytes.Length) {
+            throw "Invalid MEM value length in '$Name'."
+        }
+
+        Switch ($Type) {
+            'C' {
+                $Value = $Encoding.GetString(
+                    $Bytes, $Position, $Length - 1
+                )
+            }
+
+            'N' {
+                $Value = [BitConverter]::ToDouble(
+                    $Bytes, $Position
+                )
+            }
+
+            'L' {
+                $Value = ($Bytes[$Position] -ne 0)
+            }
+
+            'D' {
+                $Julian = [BitConverter]::ToDouble(
+                    $Bytes, $Position
+                )
+
+                If ($Julian -eq 0) {
+                    $Value = $null
+                } Else {
+                    $Value = ([DateTime]'2000-01-01').AddDays(
+                        $Julian - 2451545
+                    )
+                }
+            }
+        }
+
+        $Result[$Name] = $Value
+        $Position += $Length
+    }
+
+    Return [PSCustomObject]$Result
+}
+
+Function Get-DelaproPrinter {
+    [CmdletBinding()]
+    Param(
+        [String]$Path = "C:\Delapro"
+    )
+
+    # Define default display properties
+    Update-TypeData -TypeName 'Delapro.Printer' `
+        -DefaultDisplayPropertySet FileName, ShortName,
+            WindowsPrinter, Version, Type, OutputFile, RunCommand `
+        -Force
+
+
+    Get-ChildItem -LiteralPath $Path -Filter 'PRINTER*.PRN' -File |
+        ForEach-Object {
+
+            $Printer = Import-MEM -Path $_.FullName
+
+            # Create user-friendly properties
+            $Properties = [Ordered]@{
+                FileName       = $_.Name
+                ShortName      = ([String]$Printer.XPRN_SNAME).TrimEnd()
+                Name           = ([String]$Printer.XPRN_NAME).TrimEnd()
+                WindowsPrinter = ([String]$Printer.XPRN_WINDR).TrimEnd()
+                Version        = $Printer.XPRN_VERS
+                Type           = $Printer.XPRN_TYPE
+                PaperFormat    = $Printer.XPRN_FORMA
+                OutputFile     = $Printer.XPRN_FILE
+                RunCommand     = $Printer.XPRN_RUN
+            }
+
+            # Add all original MEM variables
+            ForEach ($Property in $Printer.PSObject.Properties) {
+                $Properties[$Property.Name] = $Property.Value
+            }
+
+            $Result = [PSCustomObject]$Properties
+
+            # Assign display type
+            $Result.PSObject.TypeNames.Insert(0, 'Delapro.Printer')
+
+            $Result
+        }
+}
   
 <#
 .Synopsis
