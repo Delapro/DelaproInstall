@@ -6802,6 +6802,7 @@ Function Get-DelaproPrinter {
                 Type           = $Printer.XPRN_TYPE
                 PaperFormat    = $Printer.XPRN_FORMA
                 OutputFile     = $Printer.XPRN_FILE
+				DlpPath        = $_.DirectoryName
                 RunCommand     = $Printer.XPRN_RUN
             }
 
