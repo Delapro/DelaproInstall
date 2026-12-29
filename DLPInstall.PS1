@@ -6803,7 +6803,7 @@ Function Get-DelaproPrinter {
                 PaperFormat    = $Printer.XPRN_FORMA
                 OutputFile     = $Printer.XPRN_FILE
 				DlpPath        = $_.DirectoryName
-                RunCommand     = $Printer.XPRN_RUN
+                RunCommand     = ([String]$Printer.XPRN_RUN).TrimEnd()
             }
 
             # Add all original MEM variables
