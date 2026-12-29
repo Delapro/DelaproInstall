@@ -6668,7 +6668,6 @@ Function Reset-WSD {
 	# gegebenfalls noch einen Spoolerneustart durchführen
 }
 
-
 Function Import-MEM {
     [CmdletBinding()]
     Param(
@@ -6797,8 +6796,8 @@ Function Get-DelaproPrinter {
             $Properties = [Ordered]@{
                 FileName       = $_.Name
                 ShortName      = ([String]$Printer.XPRN_SNAME).TrimEnd()
-                Name           = ([String]$Printer.XPRN_NAME).TrimEnd()
-                WindowsPrinter = ([String]$Printer.XPRN_WINDR).TrimEnd()
+                DelaproName    = ([String]$Printer.XPRN_NAME).TrimEnd()
+                Name           = ([String]$Printer.XPRN_WINDR).TrimEnd()
                 Version        = $Printer.XPRN_VERS
                 Type           = $Printer.XPRN_TYPE
                 PaperFormat    = $Printer.XPRN_FORMA
@@ -6816,10 +6815,11 @@ Function Get-DelaproPrinter {
             # Assign display type
             $Result.PSObject.TypeNames.Insert(0, 'Delapro.Printer')
 
+			$Result | Add-Member -MemberType AliasProperty -Name WindowsPrinter -Value Name
             $Result
         }
 }
-  
+
 <#
 .Synopsis
    Ruft das VDDS Prüfmodul auf und öffnet ein Explorer-Fenster mit der übergebenen Datei selektiert
