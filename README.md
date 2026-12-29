@@ -99,6 +99,10 @@ Get-DelaproPrinter . | Ft
 Get-DelaproPrinter $DlpPath | Ft
 # alle Druckertreiberinfos
 Get-DelaproPrinter . | Ft *
+# oder gleich die Druckertreiber wo GHOSTPDF verwenden prüfen
+Get-DelaproPrinter|test-DelaproGhostscript
+# mit ausführlicher Fassung
+Get-DelaproPrinter|test-DelaproGhostscript -PassThru
 ```
 
 ### DelaproPDF für Ansicht einrichten
@@ -138,6 +142,8 @@ Update-DelaproEPSFile -PathDelaproGhostscript "$DlpPath\LASER" -Printer (Get-Pri
 
 # *GHOSTPDF*.BAT-Dateien testen
 Test-DelaproGhostscript -PathDelaproGhostscript "$($DlpPath)\LASER" -Verbose
+# einfachere Form mit ausführlicher Fehlerliste
+Get-DelaproPrinter|Test-DelaproGhostscript -PassThru
 
 # Zum Updaten und Testen von DLPOUTPUT.BAT
 Update-DelaproGhostscript -PathDelaproGhostscript "$DlpPath\LASER\DLPOUTPUT.BAT" -Verbose
